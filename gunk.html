@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Gunk mode</title>
+<meta name="claude:search" content="A first-person ragdoll brawler for VR headsets, phones and desktop. The player punches, grabs and throws floppy physics-driven people around a concrete hall, pelts them with rocks and splashes green gunk everywhere. Has survival waves and a sandbox with slow motion. Also: ragdoll playground, physics fighting game.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Rubik+Mono+One&family=Rubik:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--ink:#14170f;--goo:#a6e22b;--bone:#f0efe4}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:#23261f;color:var(--bone);font:500 16px/1.45 Rubik,system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+h1{margin:0;font:400 clamp(36px,9vw,52px)/1 "Rubik Mono One",Impact,sans-serif;color:var(--goo)}
+p{margin:10px 0 0}
+button,a.b{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:8px 18px;border:0;border-radius:6px;font:700 17px Rubik,system-ui,sans-serif;color:var(--ink);background:var(--goo);text-decoration:none;cursor:pointer}
+button.q,a.q{background:var(--bone)}
+button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:3px}
+#menu{position:fixed;left:16px;right:16px;bottom:16px;max-width:620px;margin:auto;padding:22px;background:#14170fee;border-radius:10px}
+#menu .row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+#note{font-size:14px}
+#hud{position:fixed;top:14px;left:16px;right:16px;display:flex;justify-content:space-between;gap:12px;font-weight:700;pointer-events:none;text-shadow:0 1px 3px #000}
+#bar{width:150px;height:12px;margin-top:5px;border-radius:3px;background:#0009;overflow:hidden}#bar i{display:block;height:100%;background:var(--goo);transform-origin:left}
+#dot{position:fixed;left:50%;top:50%;width:8px;height:8px;margin:-4px;border-radius:50%;background:var(--bone);box-shadow:0 0 0 2px #0008;pointer-events:none}
+#hurt{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 120px 30px #e0301e;opacity:0}
+#touch{position:fixed;right:14px;bottom:18px;display:none;grid-template-columns:84px 84px;gap:10px}
+#touch button{min-height:72px;padding:4px;font-size:15px;opacity:.88}
+#stick{position:fixed;width:110px;height:110px;margin:-55px;border:2px solid #f0efe488;border-radius:50%;pointer-events:none}#stick i{position:absolute;left:35px;top:35px;width:40px;height:40px;border-radius:50%;background:#f0efe4aa}
+[hidden]{display:none!important}
+@media(pointer:coarse){body.on #touch{display:grid}}
+</style>
+</head>
+<body>
+<div id="hud" hidden><div><span id="label">Health</span><div id="bar"><i></i></div></div><div id="stat"></div></div>
+<div id="dot" hidden></div><div id="hurt"></div><div id="stick" hidden><i></i></div>
+<div id="touch"><button id="tPunch">Punch</button><button id="tGrab">Grab</button><button id="tRock" class="q">Rock</button><button id="tSlow" class="q">Slow</button></div>
+<main id="menu">
+  <h1 id="title">Gunk</h1>
+  <p id="blurb">Punch them, grab them, throw them into each other. Everyone is a full physics ragdoll.</p>
+  <div class="row"><button id="fight" disabled>Loading</button><button id="sand" disabled>Sandbox</button><button id="vr" hidden>Enter VR</button><a class="b q" href="index.html">Main game</a></div>
+  <p id="note">WASD to move, mouse to look. Click to punch, E to grab and throw, Q for a rock, hold Shift for slow motion, Esc to pause.</p>
+</main>
+<script type="module">
+const $ = id => document.getElementById(id);
+let THREE;
+try { THREE = await import('https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js'); }
+catch (e) { $('fight').textContent = 'Could not load'; $('note').textContent = 'The 3D library did not download. Check your connection and reload.'; throw e; }
+
+// ---------- Tuning ----------
+const H = 1 / 120, ITER = 7, GRAV = 9.8, HALL = 7.2;
+const PUNCH = 7, VR_PUNCH = 1.5, THROW = 10, VR_THROW = 1.35, MAX_PEOPLE = 7;
+
+const rand = (a, b) => a + Math.random() * (b - a), pick = a => a[Math.random() * a.length | 0], clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+
+// ---------- Renderer, hall, lights ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.15;
+renderer.xr.enabled = true; renderer.xr.setReferenceSpaceType('local-floor');
+document.body.prepend(renderer.domElement);
+const canvas = renderer.domElement, scene = new THREE.Scene();
+scene.background = new THREE.Color('#1b1e18'); scene.fog = new THREE.Fog('#1b1e18', 10, 30);
+const rig = new THREE.Group(), camera = new THREE.PerspectiveCamera(75, 1, .04, 60);
+camera.rotation.order = 'YXZ'; rig.add(camera); scene.add(rig); rig.position.set(0, 0, 4.5); camera.position.y = 1.65;
+scene.add(new THREE.HemisphereLight('#e6ecd8', '#4b4a3c', 1.5));
+const key = new THREE.DirectionalLight('#fff0d0', 2.9); key.position.set(4, 9, 5); key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048); key.shadow.normalBias = .03;
+Object.assign(key.shadow.camera, { left: -11, right: 11, top: 11, bottom: -11, far: 25 }); scene.add(key);
+
+const GEO = { box: new THREE.BoxGeometry(1, 1, 1), ball: new THREE.SphereGeometry(1, 20, 14), rock: new THREE.DodecahedronGeometry(1, 0), disc: new THREE.CircleGeometry(1, 16).rotateX(-Math.PI / 2) };
+const mats = new Map();
+const mat = (c, rough = .8, metal = 0) => { const k = c + rough + metal; if (!mats.has(k)) mats.set(k, new THREE.MeshStandardMaterial({ color: c, roughness: rough, metalness: metal })); return mats.get(k); };
+function add(parent, geo, m, p = [0, 0, 0], s = 1, r = [0, 0, 0]) {
+  const o = new THREE.Mesh(geo, m); o.position.set(...p); Array.isArray(s) ? o.scale.set(...s) : o.scale.setScalar(s); o.rotation.set(...r);
+  o.castShadow = o.receiveShadow = true; parent.add(o); return o;
+}
+function concrete(base, rep, seams) {
+  const c = document.createElement('canvas'); c.width = c.height = 512; const g = c.getContext('2d');
+  g.fillStyle = base; g.fillRect(0, 0, 512, 512);
+  for (let i = 0; i < 240; i++) { g.globalAlpha = rand(.015, .05); g.fillStyle = pick(['#000', '#fff', '#5b6030']); g.beginPath(); g.ellipse(rand(0, 512), rand(0, 512), rand(8, 70), rand(6, 45), rand(0, 3), 0, 7); g.fill(); }
+  g.globalAlpha = .25; for (let i = 0; i < 2600; i++) { g.fillStyle = pick(['#000', '#fff']); g.fillRect(rand(0, 512), rand(0, 512), 1, 1); }
+  g.globalAlpha = .45; g.strokeStyle = '#22241c'; g.lineWidth = 3; if (seams) g.strokeRect(0, 0, 512, 512);
+  const t = new THREE.CanvasTexture(c); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...rep); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  return new THREE.MeshStandardMaterial({ map: t, roughness: .92 });
+}
+const W = HALL + .2;
+add(scene, GEO.box, concrete('#8b8b7c', [6, 6], true), [0, -.1, 0], [W * 2, .2, W * 2]);
+const wallM = concrete('#a5a58f', [5, 2], true);
+for (const [x, z, w, d] of [[0, -W, W * 2, .3], [0, W, W * 2, .3], [-W, 0, .3, W * 2], [W, 0, .3, W * 2]]) {
+  add(scene, GEO.box, wallM, [x, 2.5, z], [w, 5, d]).castShadow = false;
+  add(scene, GEO.box, mat('#a6e22b'), [x * .975, 1.05, z * .975], [w > 1 ? w : .08, .12, d > 1 ? d : .08]).castShadow = false;
+}
+for (const x of [-4.5, 0, 4.5]) { add(scene, GEO.box, mat('#3b3e35', .5, .5), [x, 4.9, 0], [.25, .35, W * 2]).castShadow = false; for (const z of [-4, 3]) add(scene, GEO.box, new THREE.MeshBasicMaterial({ color: '#fff3cf' }), [x, 4.65, z], [.3, .06, 1.6]).castShadow = false; }
+// Solid boxes: [x, height, z, half-width, half-depth]
+const solids = [[-5.6, 1.1, -5.6, .9, .9], [5.5, .8, -5.7, 1, .8], [5.9, 1.2, 3.2, .7, .7], [-5.9, .6, 2.5, .8, 1]];
+for (const [x, h, z, a, b] of solids) {
+  add(scene, GEO.box, mat('#8a6238'), [x, h / 2, z], [a * 2, h, b * 2]);
+  for (const y of [.06, h - .06]) add(scene, GEO.box, mat('#5f4225'), [x, y, z], [a * 2 + .05, .12, b * 2 + .05]);
+}
+
+// ---------- Sound ----------
+let ac;
+function audio() { try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch { } }
+function thud(freq, dur, vol, tone = 90) {
+  if (!ac) return; const t = ac.currentTime, n = ac.sampleRate * dur | 0, b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n) ** 2;
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain(); s.buffer = b; f.type = 'lowpass'; f.frequency.value = freq; g.gain.value = vol; s.connect(f).connect(g).connect(ac.destination); s.start();
+  const o = ac.createOscillator(), k = ac.createGain(); o.frequency.setValueAtTime(tone * 1.8, t); o.frequency.exponentialRampToValueAtTime(tone * .5, t + dur); k.gain.setValueAtTime(vol * .8, t); k.gain.exponentialRampToValueAtTime(.001, t + dur); o.connect(k).connect(ac.destination); o.start(); o.stop(t + dur);
+}
+
+// ---------- Ragdoll skeleton: 14 point masses joined by sticks ----------
+const HEAD = 0, NECK = 1, SL = 2, SR = 3, EL = 4, ER = 5, HL = 6, HR = 7, PL = 8, PR = 9, KL = 10, KR = 11, FL = 12, FR = 13, N = 14;
+// Standing pose, facing +z; the person's left side is +x
+const REST = [[0, 1.68, .03], [0, 1.49, 0], [.19, 1.43, 0], [-.19, 1.43, 0], [.25, 1.15, -.03], [-.25, 1.15, -.03], [.27, .88, .06], [-.27, .88, .06], [.1, .92, 0], [-.1, .92, 0], [.11, .49, .03], [-.11, .49, .03], [.12, .08, 0], [-.12, .08, 0]];
+const MASS = [1, 1.2, 1.5, 1.5, .5, .5, .4, .4, 2, 2, .9, .9, .6, .6];
+const RAD = [.13, .08, .1, .1, .055, .055, .06, .06, .11, .11, .075, .075, .07, .07];
+const STICKS = [[HEAD, NECK], [NECK, SL], [NECK, SR], [SL, SR], [SL, PL], [SR, PR], [SL, PR], [SR, PL], [PL, PR], [NECK, PL], [NECK, PR], [SL, EL], [EL, HL], [SR, ER], [ER, HR], [PL, KL], [KL, FL], [PR, KR], [KR, FR]];
+// Joint limits: two points may not get closer than this
+const LIMITS = [[HEAD, SL, .24], [HEAD, SR, .24], [HEAD, PL, .6], [HEAD, PR, .6], [SL, HL, .2], [SR, HR, .2], [PL, FL, .36], [PR, FR, .36], [KL, KR, .13], [FL, FR, .13], [SL, KL, .42], [SR, KR, .42], [EL, NECK, .24], [ER, NECK, .24], [KL, PR, .36], [KR, PL, .36]];
+// What gets hit: [a, b, radius]
+const BONES = [[HEAD, HEAD, .145], [NECK, PL, .15], [NECK, PR, .15], [SL, SR, .1], [SL, EL, .065], [EL, HL, .055], [SR, ER, .065], [ER, HR, .055], [PL, KL, .09], [KL, FL, .07], [PR, KR, .09], [KR, FR, .07]];
+
+const people = [];
+const lathe = pts => new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(...p)), 18);
+const limbGeo = (r0, r1, len) => lathe([[0, -len / 2 - r0 * .8], [r0 * .7, -len / 2 - r0 * .5], [r0, -len / 2], [(r0 + r1) / 2 * 1.08, -len * .1], [r1, len / 2], [r1 * .7, len / 2 + r1 * .5], [0, len / 2 + r1 * .8]]);
+const G_ = { uArm: limbGeo(.047, .062, .28), fArm: limbGeo(.036, .05, .28), thigh: limbGeo(.066, .092, .43), shin: limbGeo(.046, .07, .41), neck: new THREE.CylinderGeometry(.055, .07, .16, 14),
+  chest: lathe([[0, -.33], [.13, -.31], [.15, -.22], [.145, -.05], [.185, .14], [.185, .23], [.12, .3], [.05, .33], [0, .33]]) };
+
+function person(x, z) {
+  const s = rand(.95, 1.06), skin = mat(pick(['#e6b48d', '#c98d61', '#8f5a3a', '#5e3b28', '#f0c8a8']), .65), top = mat(pick(['#3c4a5c', '#7a2f2a', '#d8d3c2', '#2f4f3e', '#5a5148', '#c08a2e'])), legs = mat(pick(['#2b2f3a', '#4d4436', '#3a3a38', '#56616b'])), shoe = mat('#1d1b19', .5), hair = mat(pick(['#1c1512', '#4a2f1d', '#8a6a3c', '#77736c']), .95);
+  const r = { p: [], q: [], v: [], tg: [], weak: new Float32Array(N), im: MASS.map(m => 1 / m), s, rest: [], x, z, yaw: 0, ph: rand(0, 6), m: 1, up: 1, down: 0, bal: 10, hp: 60, dead: false, age: 0, atk: -rand(.5, 2), speed: rand(.9, 1.5), held: 0, g: new THREE.Group(), cool: 0, tint: top };
+  for (let i = 0; i < N; i++) { const [a, b, c] = REST[i]; r.p.push(V(x + a * s, b * s, z + c * s)); r.q.push(V()); r.v.push(V()); r.tg.push(V()); }
+  r.rest = STICKS.map(([a, b]) => r.p[a].distanceTo(r.p[b]));
+  const g = r.g, part = (geo, m, sc = 1) => add(g, geo, m, [0, 0, 0], Array.isArray(sc) ? sc.map(k => k * s) : sc * s);
+  const torso = new THREE.Group(); g.add(torso); torso.scale.setScalar(s);
+  add(torso, G_.chest, top, [0, .03, 0], [1.1, 1, .76]); add(torso, GEO.ball, legs, [0, -.26, 0], [.165, .12, .125]); add(torso, GEO.box, shoe, [0, -.2, .105], [.07, .045, .03]);
+  for (const k of [-1, 1]) add(torso, GEO.ball, top, [k * .17, .22, 0], [.082, .08, .08]);
+  const head = new THREE.Group(); g.add(head); head.scale.setScalar(s);
+  add(head, GEO.ball, skin, [0, .02, 0], [.098, .128, .115]); add(head, GEO.ball, skin, [0, -.06, .025], [.07, .068, .08]); add(head, GEO.ball, skin, [0, 0, .115], [.017, .027, .024]);
+  add(head, GEO.ball, hair, [0, .05, -.014], [.104, .11, .116]);
+  for (const k of [-1, 1]) { add(head, GEO.ball, mat('#f4f1ea', .3), [k * .038, .022, .094], [.019, .012, .012]); add(head, GEO.ball, mat('#1a1512', .3), [k * .038, .022, .104], .007); add(head, GEO.box, hair, [k * .038, .046, .108], [.042, .009, .014], [0, 0, k * -.2]); add(head, GEO.ball, skin, [k * .1, 0, -.005], [.015, .032, .022]); }
+  add(head, GEO.box, mat('#7d3f35'), [0, -.062, .1], [.045, .008, .012]);
+  r.torso = torso; r.head = head;
+  r.bones = [[G_.neck, skin, NECK, HEAD], [G_.uArm, top, EL, SL], [G_.uArm, top, ER, SR], [G_.fArm, skin, HL, EL], [G_.fArm, skin, HR, ER], [G_.thigh, legs, KL, PL], [G_.thigh, legs, KR, PR], [G_.shin, legs, FL, KL], [G_.shin, legs, FR, KR]].map(([geo, m, a, b]) => ({ o: part(geo, m), a, b }));
+  r.hands = [HL, HR].map(i => ({ i, e: i - 2, o: part(GEO.ball, skin, [.042, .06, .034]) }));
+  r.feet = [FL, FR].map(i => ({ i, k: i - 2, o: part(GEO.ball, shoe, [.05, .045, .13]) }));
+  r.blob = add(scene, GEO.disc, blobM, [x, .012, z], .34); r.blob.castShadow = false; r.blob.visible = renderer.xr.isPresenting;
+  scene.add(g); people.push(r); return r;
+}
+const blobM = new THREE.MeshBasicMaterial({ color: '#000', transparent: true, opacity: .32, depthWrite: false });
+function dropPerson(r) { scene.remove(r.g, r.blob); people.splice(people.indexOf(r), 1); for (const h of grabbers) if (h.grab?.r === r) h.grab = null; }
+
+// ---------- Muscles: pull each point towards an animated pose, weaker when hurt ----------
+const me = V(), feetMe = V();
+function think(r, dt) {
+  r.age += dt; r.cool -= dt;
+  const pel = r.p[PL].clone().add(r.p[PR]).multiplyScalar(.5);
+  if (r.held || r.dead) { r.m = 0; r.up = 0; if (r.held) r.down = Math.max(r.down, .9); return; }
+  if (r.down > 0) { r.m = 0; r.up = 0; r.down -= dt; r.x = pel.x; r.z = pel.z; return; }
+  r.up = Math.min(1, r.up + dt / 1.3); r.m = clamp(r.up * 1.4, 0, 1); r.bal = Math.min(10, r.bal + dt * 2.5);
+  const dx = feetMe.x - r.x, dz = feetMe.z - r.z, d = Math.hypot(dx, dz), want = Math.atan2(dx, dz);
+  r.yaw += clamp(Math.atan2(Math.sin(want - r.yaw), Math.cos(want - r.yaw)), -3 * dt, 3 * dt);
+  const fight = G.on && !G.sandbox; let go = 0;
+  if (r.up >= 1) {
+    if (d > 1.05) go = fight ? r.speed : d > 3.2 ? .6 : 0; else if (d < .7) go = -.8;
+    if (fight && d < 1.35) { r.atk += dt; if (r.atk > .55) { if (!r.struck) { r.struck = true; hurtMe(8); } if (r.atk > .8) { r.atk = -rand(.7, 1.6); r.struck = false; } } } else if (r.atk > 0) { r.atk = -.3; r.struck = false; }
+  }
+  r.x += Math.sin(r.yaw) * go * dt; r.z += Math.cos(r.yaw) * go * dt; r.ph += go * dt * 5.4;
+  // Keep a little distance from each other
+  for (const o of people) if (o !== r && !o.dead) { const a = r.x - o.x, b = r.z - o.z, l = Math.hypot(a, b) || 1; if (l < .75) { r.x += a / l * dt; r.z += b / l * dt; } }
+  // The body lags behind where the legs want to be: too far off and they topple
+  const off = Math.hypot(pel.x - r.x, pel.z - r.z);
+  if (off > .48 && r.up >= 1) { fall(r, 1); return; }
+  r.x += (pel.x - r.x) * dt * 2.5; r.z += (pel.z - r.z) * dt * 2.5;
+  const mv = Math.min(1, Math.abs(go)), e = r.up * r.up * (3 - 2 * r.up), sy = .38 + .62 * e, c = Math.cos(r.yaw), sn = Math.sin(r.yaw);
+  const bob = Math.abs(Math.sin(r.ph)) * .025 * mv, sway = Math.sin(r.ph) * .03 * mv, guard = fight ? 1 : 0;
+  const set = (i, x, y, z) => { x *= r.s; z *= r.s; r.tg[i].set(r.x + x * c + z * sn, y * r.s, r.z - x * sn + z * c); };
+  for (let i = 0; i < N; i++) {
+    let [x, y, z] = REST[i];
+    if (i >= FL) { const t = r.ph + (i === FL ? 0 : Math.PI); z += Math.sin(t) * .26 * mv; y += Math.max(0, Math.cos(t)) * .13 * mv; }
+    else if (i >= KL) { const t = r.ph + (i === KL ? 0 : Math.PI); z += Math.sin(t) * .13 * mv + .05 + (1 - e) * .3; y = y * (.6 + .4 * e) + Math.max(0, Math.cos(t)) * .09 * mv; }
+    else {
+      y = y * sy + bob; x += sway; z += (.05 * mv + (1 - e) * .15) * (y / 1.5);
+      if (i >= EL && i <= HR) {
+        const L = i % 2 === 0, sd = L ? 1 : -1, hand = i >= HL, sw = Math.sin(r.ph + (L ? Math.PI : 0)) * mv;
+        if (guard && e > .9) { if (hand) { x = .13 * sd; y = 1.36; z = L ? .36 : .28; } else { x = .25 * sd; y = 1.14; z = .1; } } else z += sw * (hand ? .22 : .1);
+        if (!L && r.atk > 0 && e > .9) { const k = r.atk < .4 ? -r.atk * .5 : Math.min(1, (r.atk - .4) * 8); if (hand) { z = .28 + k * .36; y = 1.4 + .05 * k; x = -.13 * (1 - Math.max(0, k)); } else { z = .1 + k * .2; y = 1.14 + Math.max(0, k) * .22; } }
+      }
+    }
+    set(i, x, y, z);
+  }
+}
+function fall(r, t) { r.down = Math.max(r.down, t); r.m = 0; r.up = 0; r.atk = -1; }
+
+// ---------- Solver ----------
+const d_ = V(), a_ = V();
+function stepPerson(r) {
+  for (let i = 0; i < N; i++) {
+    const p = r.p[i], v = r.v[i]; r.q[i].copy(p); r.weak[i] = Math.max(0, r.weak[i] - H * 1.6);
+    const m = r.m * (1 - r.weak[i]);
+    if (m > 0) { a_.copy(r.tg[i]).sub(p).multiplyScalar(420).addScaledVector(v, -30).clampLength(0, 75); v.addScaledVector(a_, m * H); }
+    v.y -= GRAV * (1 - m * .92) * H; v.clampLength(0, 22); p.addScaledVector(v, H);
+  }
+  const w = r.im, P = r.p;
+  for (let k = 0; k < ITER; k++) {
+    for (let j = 0; j < STICKS.length; j++) { const [a, b] = STICKS[j]; join(P[a], P[b], w[a], w[b], r.rest[j], false); }
+    for (const [a, b, l] of LIMITS) join(P[a], P[b], w[a], w[b], l * r.s, true);
+    // Knees and elbows only bend one way
+    if (r.m < 1) { torsoBasis(r); for (const [h, j, e, s] of [[PL, KL, FL, 1], [PR, KR, FR, 1], [SL, EL, HL, -1], [SR, ER, HR, -1]]) { const mid = a_.copy(P[h]).add(P[e]).multiplyScalar(.5), b = d_.copy(P[j]).sub(mid).dot(Z) * s; if (b < 0) { P[j].addScaledVector(Z, -b * s * .25); } } }
+    for (const h of grabbers) if (h.grab?.r === r) P[h.grab.i].copy(h.at);
+    for (let i = 0; i < N; i++) bounds(P[i], r.q[i], RAD[i], .55);
+  }
+  for (let i = 0; i < N; i++) { const v = r.v[i]; v.copy(r.p[i]).sub(r.q[i]).divideScalar(H).multiplyScalar(.9985); if (!r.m && v.y < -1 && r.p[i].y > 3) v.y *= .999; }
+}
+function join(a, b, wa, wb, len, min) {
+  d_.copy(b).sub(a); const l = d_.length() || 1e-5; if (min && l >= len) return;
+  d_.multiplyScalar((l - len) / l / (wa + wb)); a.addScaledVector(d_, wa); b.addScaledVector(d_, -wb);
+}
+function bounds(p, q, rad, fr) {
+  let hit = false;
+  if (p.y < rad) { p.y = rad; p.x += (q.x - p.x) * fr * .3; p.z += (q.z - p.z) * fr * .3; hit = true; }
+  const lim = HALL - rad; if (p.x < -lim || p.x > lim) { p.x = clamp(p.x, -lim, lim); hit = true; } if (p.z < -lim || p.z > lim) { p.z = clamp(p.z, -lim, lim); hit = true; }
+  for (const [x, h, z, a, b] of solids) {
+    const ox = a + rad - Math.abs(p.x - x), oz = b + rad - Math.abs(p.z - z), oy = h + rad - p.y;
+    if (ox > 0 && oz > 0 && oy > 0) { hit = true; if (oy < ox && oy < oz) { p.y = h + rad; p.x += (q.x - p.x) * fr * .3; p.z += (q.z - p.z) * fr * .3; } else if (ox < oz) p.x = x + Math.sign(p.x - x) * (a + rad); else p.z = z + Math.sign(p.z - z) * (b + rad); }
+  }
+  return hit;
+}
+
+// ---------- Hits ----------
+// Impulse dv lands on a bone; the joints carry it through the rest of the body
+function hit(r, bone, at, dv) {
+  const [a, b] = BONES[bone], force = dv.length(), isHead = bone === 0;
+  for (const i of a === b ? [a] : [a, b]) { r.v[i].add(dv); r.weak[i] = Math.min(1, force / 5); }
+  const core = bone <= 3; if (core) for (const i of [HEAD, NECK, SL, SR, PL, PR]) { r.v[i].addScaledVector(dv, isHead ? .18 : .4); r.weak[i] = Math.max(r.weak[i], Math.min(.8, force / 9)); }
+  if (r.cool > 0) return; r.cool = .07;
+  goo(at, dv, Math.min(18, 3 + force * 1.6 | 0)); thud(isHead ? 1500 : 700, .16, clamp(force / 9, .15, .8), isHead ? 130 : 75);
+  r.bal -= force * (isHead ? 1.7 : core ? 1.1 : .5); r.hp -= force * (isHead ? 2.6 : core ? 1.5 : .8);
+  if (r.bal < 0 || force > 9) { fall(r, rand(1.1, 2)); r.bal = 8; }
+  if (!r.dead && r.hp <= 0 && !G.sandbox && G.on) { r.dead = true; r.age = 0; G.kos++; G.left--; thud(300, .4, .7, 60); hud(); }
+}
+const segPoint = (p, a, b, out) => { out.copy(b).sub(a); const l = out.lengthSq(), t = l ? clamp(a_.copy(p).sub(a).dot(out) / l, 0, 1) : 0; return out.multiplyScalar(t).add(a); };
+const c_ = V(), n_ = V(), rv_ = V();
+// A moving ball (rock, fist) against every bone. massive = pushes without being pushed
+function ballHits(p, v, rad, mass, except, minSpeed, gain) {
+  let done = false;
+  for (const r of people) {
+    if (r === except || p.distanceToSquared(r.p[PL]) > 2.6) continue;
+    for (let k = 0; k < BONES.length; k++) {
+      const [a, b, br] = BONES[k]; segPoint(p, r.p[a], r.p[b], c_); n_.copy(c_).sub(p); const l = n_.length(); if (l > br * r.s + rad || l < 1e-4) continue;
+      n_.divideScalar(l); rv_.copy(v).sub(r.v[a]); const s = rv_.dot(n_);
+      if (mass) p.addScaledVector(n_, l - br * r.s - rad); if (s <= 0) continue;
+      if (s > minSpeed) { hit(r, k, c_.clone(), rv_.clone().multiplyScalar(gain)); done = true; } else for (const i of [a, b]) r.v[i].addScaledVector(n_, s * .3);
+      if (mass) v.addScaledVector(n_, -s * 1.25);
+      if (done) return true;
+    }
+  }
+  return done;
+}
+function bodies() {
+  for (let i = 0; i < people.length; i++) for (let j = i + 1; j < people.length; j++) {
+    const A = people[i], B = people[j]; if (A.p[PL].distanceToSquared(B.p[PL]) > 4) continue;
+    for (const a of CORE) for (const b of CORE) {
+      n_.copy(B.p[b]).sub(A.p[a]); const l = n_.length(), m = RAD[a] + RAD[b] + .03; if (l >= m || l < 1e-4) continue; n_.divideScalar(l);
+      const s = rv_.copy(A.v[a]).sub(B.v[b]).dot(n_), push = (m - l) * .25; A.p[a].addScaledVector(n_, -push); B.p[b].addScaledVector(n_, push);
+      if (s > 0) { A.v[a].addScaledVector(n_, -s * .5); B.v[b].addScaledVector(n_, s * .5); }
+      if (s > 4) { const at = B.p[b].clone(), dv = n_.clone().multiplyScalar(s * .6), k = a === HEAD ? 0 : 1; hit(B, b === HEAD ? 0 : 1, at, dv); hit(A, k, at, dv.clone().multiplyScalar(-.4)); fall(B, 1.2); return; }
+    }
+  }
+}
+const CORE = [HEAD, SL, SR, PL, PR, KL, KR, EL, ER];
+
+// ---------- Loose things: rocks and medicine balls ----------
+const props = [];
+function prop(kind, x, y, z) {
+  const rock = kind === 'rock', rad = rock ? rand(.065, .09) : .19, o = add(scene, rock ? GEO.rock : GEO.ball, rock ? mat('#77736a', .95) : mat('#b5482e', .6), [x, y, z], rock ? [rad, rad * .85, rad * .95] : rad);
+  const k = { o, kind, rad, p: V(x, y, z), q: V(), v: V(), gain: rock ? .55 : .8, held: false, safe: 0 }; props.push(k);
+  if (props.length > 34) { const i = props.findIndex(t => !t.held); scene.remove(props[i].o); props.splice(i, 1); } return k;
+}
+function stepProp(k) {
+  if (k.held) return; k.safe -= H; k.q.copy(k.p); k.v.y -= GRAV * H; k.p.addScaledVector(k.v, H);
+  ballHits(k.p, k.v, k.rad, 1, null, 2.5, k.gain);
+  const before = k.p.clone(); if (bounds(k.p, k.q, k.rad, 0)) {
+    n_.copy(k.p).sub(before); if (n_.lengthSq() > 1e-12) { n_.normalize(); const s = k.v.dot(n_); if (s < 0) { k.v.addScaledVector(n_, -s * 1.35); if (s < -1.5) thud(1800, .06, Math.min(.4, -s * .04), 160); } k.v.multiplyScalar(.992); }
+  }
+}
+function resetProps() { for (const k of props.splice(0)) scene.remove(k.o); for (const h of grabbers) h.grab = h.prop = null; for (let i = 0; i < 10; i++) prop('rock', 5.5 + rand(-.8, .8), 1, -5.7 + rand(-.6, .6)); for (let i = 0; i < 6; i++) prop('rock', -5.9 + rand(-.6, .6), .8, 2.5 + rand(-.8, .8)); for (const [x, z] of [[-2.5, -5], [3, -3.5], [-4, 5]]) prop('ball', x, .3, z); }
+
+// ---------- Gunk: flying drops and puddles ----------
+const DN = 220, SN = 260, gooM = new THREE.MeshStandardMaterial({ color: '#9bdc1f', roughness: .18, emissive: '#3c5c05', emissiveIntensity: .5 });
+const dropM = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1, 1), gooM, DN), puddle = new THREE.InstancedMesh(GEO.disc, gooM, SN); puddle.receiveShadow = true;
+dropM.frustumCulled = puddle.frustumCulled = false; scene.add(dropM, puddle);
+const M = new THREE.Matrix4(), ZERO = new THREE.Matrix4().makeScale(0, 0, 0), Q = new THREE.Quaternion(), drops = Array.from({ length: DN }, () => ({ p: V(), v: V(), s: 0 })); let di = 0, si = 0;
+for (let i = 0; i < SN; i++) puddle.setMatrixAt(i, ZERO);
+function goo(at, dir, n) { for (let i = 0; i < n; i++) { const d = drops[di++ % DN]; d.p.copy(at); d.v.copy(dir).multiplyScalar(rand(.1, .5)).add(V(rand(-1.5, 1.5), rand(.3, 2.8), rand(-1.5, 1.5))); d.s = rand(.008, .024); } }
+function stepGoo(dt) {
+  drops.forEach((d, i) => {
+    if (d.s) { d.v.y -= GRAV * dt; d.p.addScaledVector(d.v, dt); if (d.p.y < .01 || Math.abs(d.p.x) > HALL || Math.abs(d.p.z) > HALL) { if (d.p.y < .01) { const k = d.s * rand(2.5, 5); M.compose(V(d.p.x, .006 + (si % 50) * .00008, d.p.z), Q.identity(), V(k * rand(.8, 1.3), 1, k)); puddle.setMatrixAt(si++ % SN, M); puddle.instanceMatrix.needsUpdate = true; } d.s = 0; } }
+    M.makeScale(d.s, d.s, d.s).setPosition(d.p); dropM.setMatrixAt(i, M);
+  }); dropM.instanceMatrix.needsUpdate = true;
+}
+
+// ---------- Drawing the bodies ----------
+const X = V(), Y = V(), Z = V(), UP = V(0, 1, 0), t_ = V();
+function torsoBasis(r) { const P = r.p; X.copy(P[SL]).sub(P[SR]).add(P[PL]).sub(P[PR]); Y.copy(P[SL]).add(P[SR]).sub(P[PL]).sub(P[PR]).normalize(); X.addScaledVector(Y, -X.dot(Y)).normalize(); Z.crossVectors(X, Y); }
+function draw(r) {
+  const P = r.p; torsoBasis(r);
+  r.torso.position.copy(P[SL]).add(P[SR]).add(P[PL]).add(P[PR]).multiplyScalar(.25); r.torso.quaternion.setFromRotationMatrix(M.makeBasis(X, Y, Z));
+  for (const b of r.bones) { t_.copy(P[b.b]).sub(P[b.a]); b.o.position.copy(P[b.a]).addScaledVector(t_, .5); b.o.quaternion.setFromUnitVectors(UP, t_.normalize()); }
+  for (const h of r.hands) { t_.copy(P[h.i]).sub(P[h.e]).normalize(); h.o.position.copy(P[h.i]).addScaledVector(t_, .035); h.o.quaternion.setFromUnitVectors(UP, t_); }
+  const fw = Z.clone();
+  for (const f of r.feet) { Y.copy(P[f.k]).sub(P[f.i]).normalize(); Z.copy(fw).addScaledVector(Y, -fw.dot(Y)); if (Z.lengthSq() < .01) Z.copy(X); Z.normalize(); X.crossVectors(Y, Z); f.o.position.copy(P[f.i]).addScaledVector(Z, .05).addScaledVector(Y, -.03); f.o.quaternion.setFromRotationMatrix(M.makeBasis(X, Y, Z)); }
+  Y.copy(P[HEAD]).sub(P[NECK]).normalize(); Z.copy(fw).addScaledVector(Y, -fw.dot(Y)); if (Z.lengthSq() < .01) Z.set(0, 1, 0); Z.normalize(); X.crossVectors(Y, Z);
+  r.head.position.copy(P[HEAD]); r.head.quaternion.setFromRotationMatrix(M.makeBasis(X, Y, Z));
+  r.blob.position.x = r.torso.position.x; r.blob.position.z = r.torso.position.z;
+}
+
+// ---------- Game ----------
+const G = { on: false, sandbox: false, hp: 100, wave: 0, left: 0, queue: 0, kos: 0, next: 0, slow: 1 };
+const board = (() => { const c = document.createElement('canvas'); c.width = 768; c.height = 320; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; const m = new THREE.MeshBasicMaterial({ map: t, toneMapped: false }), big = new THREE.Mesh(new THREE.PlaneGeometry(4.2, 1.75), m), small = new THREE.Mesh(new THREE.PlaneGeometry(.17, .071), m); big.position.set(0, 3.2, -W + .18); scene.add(big); return { g: c.getContext('2d'), t, small }; })();
+function hud() {
+  const a = !G.on ? 'Gunk' : G.sandbox ? 'Sandbox' : `Wave ${G.wave}`, b = G.sandbox && G.on ? 'Go wild' : `${G.kos} knocked out`, g = board.g, hp = clamp(G.hp / 100, 0, 1);
+  g.fillStyle = '#14170f'; g.fillRect(0, 0, 768, 320); g.textAlign = 'center'; g.fillStyle = '#a6e22b'; g.font = '92px "Rubik Mono One",Impact,sans-serif'; g.fillText(a, 384, 125, 720);
+  g.fillStyle = '#f0efe4'; g.font = '700 54px Rubik,sans-serif'; g.fillText(G.on || !renderer.xr.isPresenting ? b : 'Pull a trigger to fight', 384, 205, 720);
+  g.fillStyle = '#3a3f2e'; g.fillRect(64, 245, 640, 36); g.fillStyle = hp > .3 ? '#a6e22b' : '#e0301e'; g.fillRect(64, 245, 640 * hp, 36); board.t.needsUpdate = true;
+  $('stat').textContent = G.sandbox ? 'Sandbox' : `${a}, ${b}`; $('bar').firstElementChild.style.transform = `scaleX(${hp})`;
+}
+function begin(sandbox) {
+  audio(); for (const r of [...people]) dropPerson(r);
+  Object.assign(G, { on: true, sandbox, hp: 100, wave: 0, left: 0, queue: 0, kos: 0, next: 0 }); resetProps();
+  rig.position.set(0, 0, 4.5); rig.rotation.y = 0; if (!renderer.xr.isPresenting) { look.yaw = 0; look.pitch = -.05; }
+  if (sandbox) for (let i = 0; i < 4; i++) person(-2.4 + i * 1.6, -1 - (i % 2) * 1.3);
+  play(); hud();
+}
+function play() { $('menu').hidden = true; $('hud').hidden = $('dot').hidden = false; document.body.classList.add('on'); paused = false; if (matchMedia('(pointer:fine)').matches && !renderer.xr.isPresenting) try { canvas.requestPointerLock()?.catch?.(() => { }); } catch { } }
+function menu(title, text) { $('title').textContent = title; $('blurb').textContent = text; $('menu').hidden = false; $('dot').hidden = true; document.body.classList.remove('on'); keys.clear(); paused = true; document.exitPointerLock?.(); }
+let paused = false, flash = 0;
+function hurtMe(n) { if (!G.on) return; G.hp -= n; flash = .8; thud(350, .2, .8, 55); hands.forEach(h => buzz(h, .7, 80)); if (G.hp <= 0) { G.on = false; if (!renderer.xr.isPresenting) menu('Knocked out', `You made it to wave ${G.wave} and dropped ${G.kos}.`), paused = false; } hud(); }
+function waves(dt) {
+  if (!G.on) return;
+  for (const r of [...people]) if (r.dead && r.age > 7 && !r.held) dropPerson(r);
+  if (G.sandbox) { while (people.length < 4) person(rand(-3, 3), rand(-4, 0)); return; }
+  if (G.left <= 0) { G.wave++; G.left = G.queue = 1 + G.wave; G.next = G.wave === 1 ? .3 : 2; G.hp = Math.min(100, G.hp + 25); hud(); }
+  G.next -= dt; if (G.queue && G.next <= 0 && people.length < MAX_PEOPLE) { const side = pick([-1, 1]); const r = person(side * rand(1, 4), -6.3); r.speed = Math.min(2.1, rand(.9, 1.3) + G.wave * .07); r.hp = 50 + G.wave * 4; G.queue--; G.next = rand(.6, 1.8); }
+}
+
+// ---------- Grabbing, shared by VR hands and the flat-screen hand ----------
+const grabbers = [];
+function tryGrab(h, at, reach) {
+  let best = reach, found = null;
+  for (const r of people) for (let i = 0; i < N; i++) { const d = r.p[i].distanceTo(at) - RAD[i]; if (d < best) { best = d; found = { r, i }; } }
+  for (const k of props) { const d = k.p.distanceTo(at) - k.rad; if (!k.held && d < best) { best = d; found = k; } }
+  if (!found) return false; h.at.copy(at);
+  if (found.r) { h.grab = found; found.r.held++; found.r.im[found.i] = 1e-4; } else { h.prop = found; found.held = true; }
+  return true;
+}
+function letGo(h, v) {
+  if (h.grab) { const { r, i } = h.grab; r.held--; if (!grabbers.some(o => o !== h && o.grab?.r === r && o.grab.i === i)) r.im[i] = 1 / MASS[i]; if (v.length() > 1.5) { for (const u of r.v) u.lerp(v, .75); fall(r, 1.6); } h.grab = null; }
+  if (h.prop) { h.prop.held = false; h.prop.v.copy(v); h.prop = null; }
+}
+const mover = { at: V(), grab: null, prop: null }; grabbers.push(mover);
+
+// ---------- VR hands ----------
+function buzz(h, s, ms) { try { h.src?.gamepad?.hapticActuators?.[0]?.pulse(s, ms); } catch { } }
+const hands = [0, 1].map(i => {
+  const grip = renderer.xr.getControllerGrip(i), ctl = renderer.xr.getController(i), m = new THREE.Group(), glove = mat('#a6e22b', .6);
+  add(m, GEO.ball, glove, [0, 0, 0], [.042, .046, .055]); add(m, GEO.ball, glove, [0, .03, -.02], [.017, .017, .03]); add(m, new THREE.CylinderGeometry(.033, .04, .09, 14), mat('#2b2f26'), [0, 0, .075], 1, [Math.PI / 2, 0, 0]);
+  const h = { i, src: null, m, at: V(), last: V(), v: V(), trail: [], grab: null, prop: null, pressed: new Set(), cool: 0, rest: 0 }; m.visible = false; rig.add(grip, ctl); grabbers.push(h);
+  ctl.addEventListener('connected', e => { h.src = e.data; (e.data.gripSpace ? grip : ctl).add(m); m.visible = true; if (e.data.handedness === 'left') { m.add(board.small); board.small.position.set(0, .07, .07); board.small.rotation.x = -.9; } });
+  ctl.addEventListener('disconnected', () => { letGo(h, V()); h.src = null; m.visible = false; h.pressed.clear(); });
+  const down = k => { audio(); if (!G.on) { if (k === 'select') begin(false); return; } h.pressed.add(k); if (h.grab || h.prop) return; if (tryGrab(h, m.getWorldPosition(V()), .16)) buzz(h, .5, 40); else if (k === 'select') { const at = m.getWorldPosition(V()), r = prop('rock', at.x, at.y, at.z); r.held = true; h.prop = r; h.at.copy(at); } };
+  const up = k => { h.pressed.delete(k); if (!h.pressed.size) { letGo(h, h.v.clone().multiplyScalar(VR_THROW)); h.cool = .25; } };
+  for (const [a, b] of [['select', 'select'], ['squeeze', 'squeeze']]) { ctl.addEventListener(a + 'start', () => down(b)); ctl.addEventListener(a + 'end', () => up(b)); }
+  return h;
+});
+let turned = false;
+function vrInput(dt) {
+  let slow = false;
+  for (const h of hands) {
+    if (!h.src) continue; const ax = h.src.gamepad?.axes || [], sx = ax[2] || 0, sy = ax[3] || 0;
+    if (h.src.gamepad?.buttons?.[4]?.pressed) slow = true;
+    if (h.src.handedness === 'left') { if (Math.hypot(sx, sy) > .15) { camera.getWorldDirection(t_); move(Math.atan2(-t_.x, -t_.z), sx, sy, 2.2 * dt); } }
+    else { if (Math.abs(sx) > .6 && !turned) { turned = true; const a = -Math.sign(sx) * Math.PI / 6, c = camera.getWorldPosition(V()), o = rig.position.clone().sub(c).applyAxisAngle(UP, a); rig.position.x = c.x + o.x; rig.position.z = c.z + o.z; rig.rotation.y += a; h.trail.length = 0; } if (Math.abs(sx) < .3) turned = false; }
+  }
+  G.slow = slow ? .28 : 1; rig.updateMatrixWorld(true);
+  const now = performance.now();
+  for (const h of hands) {
+    if (!h.src) continue; h.m.getWorldPosition(h.at); h.trail.push({ t: now, p: h.at.clone() }); while (h.trail.length > 2 && now - h.trail[0].t > 70) h.trail.shift();
+    const a = h.trail[0], b = h.trail.at(-1); if (b.t > a.t) h.v.copy(b.p).sub(a.p).multiplyScalar(1000 / (b.t - a.t)).clampLength(0, 14);
+    h.cool -= dt; if (!h.grab && !h.prop && h.cool <= 0 && h.v.length() > 1.6 && ballHits(h.at, h.v, .07, 0, null, 1.4, VR_PUNCH)) { h.cool = .18; buzz(h, 1, 60); }
+    if (h.prop && h.cool <= 0 && h.v.length() > 1.6 && ballHits(h.at, h.v, h.prop.rad + .02, 0, null, 1.4, VR_PUNCH * 1.3)) { h.cool = .2; buzz(h, 1, 80); }
+  }
+}
+// Stick x, y relative to a heading; y is back
+function move(yaw, sx, sy, d) {
+  const c = Math.cos(yaw), s = Math.sin(yaw), at = camera.getWorldPosition(V()), nx = at.x + (sx * c + sy * s) * d, nz = at.z + (-sx * s + sy * c) * d, p = V(nx, .9, nz), q = p.clone(); bounds(p, q, .28, 0);
+  rig.position.x += p.x - at.x; rig.position.z += p.z - at.z;
+}
+
+// ---------- Flat screen: mouse, keys, touch ----------
+const look = { yaw: 0, pitch: -.05 }, keys = new Set(), stick = { id: null, x: 0, y: 0, ox: 0, oy: 0 }, drag = { id: null, x: 0, y: 0 };
+const fists = [-1, 1].map(s => { const f = new THREE.Group(); add(f, GEO.ball, mat('#e6b48d', .65), [0, 0, 0], [.05, .055, .065]); add(f, new THREE.CylinderGeometry(.036, .05, .36, 14), mat('#2f3b2c'), [0, -.02, .2], 1, [Math.PI / 2, 0, 0]); camera.add(f); return { f, s, t: 1 }; });
+let side = 0, slowTouch = false;
+const flat = () => G.on && !paused && !renderer.xr.isPresenting;
+function aimDir() { camera.updateWorldMatrix(true, false); return camera.getWorldDirection(V()); }
+// Nearest body part along the crosshair
+function aimed(reach, slack) { const o = camera.getWorldPosition(V()), d = aimDir(); let best = null; for (const r of people) for (let k = 0; k < BONES.length; k++) { const [a, b, rad] = BONES[k]; for (const u of a === b ? [0] : [0, .25, .5, .75, 1]) { const p = r.p[a].clone().lerp(r.p[b], u), t = clamp(t_.copy(p).sub(o).dot(d), 0, reach), off = o.clone().addScaledVector(d, t).distanceTo(p); if (t < reach && off < rad + slack && (!best || t + off < best.s)) best = { r, k, p, s: t + off, a }; } } return best; }
+function punch() { if (!flat()) return; if (mover.grab || mover.prop) return toss(); const f = fists[side ^= 1]; if (f.t < .16) return; f.t = 0; f.done = false; thud(2500, .07, .12, 200); }
+function grabOrThrow() {
+  if (!flat()) return; if (mover.grab || mover.prop) return toss(); const a = aimed(2.3, .2);
+  if (a) { mover.at.copy(a.r.p[a.a]); mover.grab = { r: a.r, i: a.a }; a.r.held++; a.r.im[a.a] = 1e-4; thud(600, .08, .3); return; }
+  const o = camera.getWorldPosition(V()), d = aimDir(); for (let t = .3; t < 2.6; t += .15) if (tryGrab(mover, o.clone().addScaledVector(d, t), .2)) return;
+}
+function toss() { const d = aimDir(); d.y += .18; letGo(mover, d.normalize().multiplyScalar(mover.prop ? 15 : THROW)); thud(1200, .15, .3); }
+function rock() { if (!flat()) return; const d = aimDir(), o = camera.getWorldPosition(V()).addScaledVector(d, .4), k = prop('rock', o.x, o.y - .08, o.z); d.y += .05; k.v.copy(d.multiplyScalar(17)); thud(1500, .1, .2); }
+canvas.addEventListener('pointerdown', e => {
+  audio(); if (!flat()) return;
+  if (e.pointerType === 'mouse') { if (e.button === 2) grabOrThrow(); else if (document.pointerLockElement || drag.free) punch(); else { drag.free = true; try { canvas.requestPointerLock()?.then?.(() => drag.free = false).catch(() => { }); } catch { } punch(); } return; }
+  if (e.clientX < innerWidth * .45 && stick.id === null) { Object.assign(stick, { id: e.pointerId, ox: e.clientX, oy: e.clientY, x: 0, y: 0 }); $('stick').hidden = false; $('stick').style.left = e.clientX + 'px'; $('stick').style.top = e.clientY + 'px'; $('stick').firstElementChild.style.transform = ''; }
+  else if (drag.id === null) Object.assign(drag, { id: e.pointerId, x: e.clientX, y: e.clientY });
+});
+addEventListener('pointermove', e => {
+  if (!flat()) return; const turn = (x, y, k) => { look.yaw -= x * k; look.pitch = clamp(look.pitch - y * k, -1.4, 1.4); };
+  if (e.pointerType === 'mouse') { if (document.pointerLockElement || drag.free) turn(e.movementX, e.movementY, .0024); }
+  else if (e.pointerId === stick.id) { const x = (e.clientX - stick.ox) / 45, y = (e.clientY - stick.oy) / 45, l = Math.max(1, Math.hypot(x, y)); stick.x = x / l; stick.y = y / l; $('stick').firstElementChild.style.transform = `translate(${stick.x * 40}px,${stick.y * 40}px)`; }
+  else if (e.pointerId === drag.id) { turn(e.clientX - drag.x, e.clientY - drag.y, .006); drag.x = e.clientX; drag.y = e.clientY; }
+});
+for (const ev of ['pointerup', 'pointercancel']) addEventListener(ev, e => { if (e.pointerId === stick.id) { stick.id = null; stick.x = stick.y = 0; $('stick').hidden = true; } if (e.pointerId === drag.id) drag.id = null; });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('keydown', e => { if (e.repeat) return; if (e.code === 'Escape' && flat()) return pause(); if (!flat()) return; keys.add(e.code); if (e.code === 'KeyE') grabOrThrow(); if (e.code === 'KeyQ') rock(); if (/Space|Arrow/.test(e.code)) e.preventDefault(); if (e.code === 'Space') punch(); });
+addEventListener('keyup', e => keys.delete(e.code)); addEventListener('blur', () => keys.clear());
+function pause() { menu('Paused', 'Start a new fight or sandbox, or carry on.'); $('resume').hidden = false; }
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && flat() && !drag.free) pause(); });
+for (const [id, f] of [['tPunch', punch], ['tGrab', grabOrThrow], ['tRock', rock], ['tSlow', () => { slowTouch = !slowTouch; $('tSlow').textContent = slowTouch ? 'Normal' : 'Slow'; }]]) $(id).addEventListener('pointerdown', e => { e.preventDefault(); audio(); f(); });
+const resume = document.createElement('button'); resume.id = 'resume'; resume.textContent = 'Resume'; resume.hidden = true; $('fight').before(resume); resume.addEventListener('click', () => { resume.hidden = true; play(); resume.blur(); });
+for (const [id, s] of [['fight', false], ['sand', true]]) $(id).addEventListener('click', () => { resume.hidden = true; drag.free = false; begin(s); $(id).blur(); });
+
+function flatInput(dt) {
+  const k = (a, b) => (keys.has(a) || keys.has(b) ? 1 : 0); let sx = k('KeyD', 'ArrowRight') - k('KeyA', 'ArrowLeft') + stick.x, sy = k('KeyS', 'ArrowDown') - k('KeyW', 'ArrowUp') + stick.y; const l = Math.hypot(sx, sy); if (l > 1) { sx /= l; sy /= l; }
+  if (flat()) move(look.yaw, sx, sy, 3.1 * dt); G.slow = flat() && (slowTouch || keys.has('ShiftLeft') || keys.has('ShiftRight')) ? .28 : 1;
+  camera.rotation.set(look.pitch, look.yaw, 0); camera.position.set(0, 1.65, 0); camera.updateWorldMatrix(true, false);
+  for (const f of fists) {
+    f.t += dt; const e = f.t < .09 ? f.t / .09 : Math.max(0, 1 - (f.t - .09) / .2), g = mover.grab || mover.prop ? .5 : 0; f.f.visible = G.on;
+    f.f.position.set(f.s * (.2 - .15 * e - g * .1), -.2 + .13 * e + g * .12, -.42 - .42 * e - g * .3); f.f.rotation.set(.25 - .2 * e, f.s * .25 * (1 - e), 0);
+    if (!f.done && f.t > .06 && f.t < .3) { const a = aimed(1.75, .12); f.done = true; if (a) { const d = aimDir(); d.x += Math.cos(look.yaw) * -f.s * .25; d.y += .12; hit(a.r, a.k, a.p, d.normalize().multiplyScalar(PUNCH * rand(.9, 1.2))); } }
+  }
+  const d = aimDir(), to = camera.getWorldPosition(V()).addScaledVector(d, mover.prop ? .7 : 1.05); to.y = Math.max(.25, to.y - .12); if (mover.grab || mover.prop) mover.at.lerp(to, Math.min(1, dt * 12)); else mover.at.copy(to);
+}
+
+// ---------- VR entry, resize, loop ----------
+async function checkVR() {
+  let ok = false; try { ok = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-vr'); } catch { }
+  $('vr').hidden = !ok; if (ok) $('note').textContent = 'In VR: swing to punch. Squeeze the grip on a person or object to grab it, let go to throw. Trigger makes a rock. Left stick moves, right stick turns, A or X is slow motion.';
+  else if (matchMedia('(pointer:coarse)').matches) $('note').textContent = 'Drag on the left to move and on the right to look. Use the buttons to punch, grab, throw rocks and slow time.';
+}
+$('vr').addEventListener('click', async () => { audio(); try { await renderer.xr.setSession(await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] })); begin(false); } catch (e) { $('note').textContent = 'The headset did not start VR: ' + e.message; } });
+function presenting(on) { letGo(mover, V()); key.castShadow = !on; for (const r of people) r.blob.visible = on; for (const f of fists) f.f.visible = !on; if (!on) { resize(); G.on = false; menu('Gunk', 'Back on the flat screen. Start another fight or jump back into VR.'); paused = false; } }
+renderer.xr.addEventListener('sessionstart', () => presenting(true)); renderer.xr.addEventListener('sessionend', () => presenting(false));
+function resize() { if (renderer.xr.isPresenting) return; renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth / innerHeight; camera.fov = camera.aspect < 1 ? 85 : 72; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+
+let acc = 0, last = 0;
+function simulate(dt) {
+  camera.getWorldPosition(me); feetMe.copy(me).setY(0); waves(dt); for (const r of people) think(r, dt);
+  acc = Math.min(acc + dt, .06);
+  while (acc >= H) { acc -= H; for (const r of people) stepPerson(r); bodies(); for (const k of props) stepProp(k); }
+  for (const h of grabbers) if (h.prop) { h.prop.p.copy(h.at); h.prop.q.copy(h.at); }
+  stepGoo(dt);
+}
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000 || 0); last = now;
+  if (renderer.xr.isPresenting) vrInput(dt); else if (!paused) flatInput(dt);
+  if (!paused || renderer.xr.isPresenting) simulate(dt * G.slow);
+  for (const r of people) draw(r);
+  for (const k of props) { k.o.position.copy(k.p); if (!k.held) { k.o.rotation.x += k.v.z * dt * 4; k.o.rotation.z -= k.v.x * dt * 4; } }
+  if (flash > 0) { flash -= dt * 1.6; $('hurt').style.opacity = Math.max(0, flash); }
+  renderer.render(scene, camera);
+}
+for (let i = 0; i < 4; i++) person(-2.1 + i * 1.4, 1 - (i % 2) * 1.1);
+resetProps(); hud(); document.fonts?.load?.('40px "Rubik Mono One"').then(hud).catch(() => { });
+$('fight').disabled = $('sand').disabled = false; $('fight').textContent = 'Fight'; checkVR();
+renderer.setAnimationLoop(frame);
+window.gunk = { G, people, props, hands, mover, look, rig, simulate, hit, person, V, begin, grabOrThrow, toss, STICKS, renderer, frame };
+</script>
+</body>
+</html>
