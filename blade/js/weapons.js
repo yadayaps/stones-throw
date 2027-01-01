@@ -4,10 +4,24 @@ import { WEAPONS } from '../data/weapons.js'; import { SPELLS } from '../data/sp
 const I = '#d3d9e0', D = '#8f99a6', W = '#5a3a24', Gd = '#c9a24a', K = '#3a2418';
 // Everything points along -z from the hand, with the cutting edge facing -y
 const MODELS = {
+  dagger: [[GEO.tube, K, [0, 0, .01], [.013, .13, .013], along], [GEO.lo, Gd, [0, 0, .09], .02], [GEO.box, Gd, [0, 0, -.06], [.02, .11, .02]], [GEO.box, I, [0, 0, -.2], [.007, .034, .28]], [GEO.cone, I, [0, 0, -.38], [.005, .08, .024], point]],
+  shortsword: [[GEO.tube, K, [0, 0, .01], [.015, .16, .015], along], [GEO.lo, Gd, [0, 0, .11], .026], [GEO.box, Gd, [0, 0, -.08], [.028, .18, .028]], [GEO.box, I, [0, 0, -.37], [.009, .052, .56]], [GEO.cone, I, [0, 0, -.69], [.0065, .1, .037], point]],
+  greatsword: [[GEO.tube, K, [0, 0, .08], [.017, .4, .017], along], [GEO.lo, D, [0, 0, .3], .035], [GEO.box, D, [0, 0, -.13], [.034, .34, .034]], [GEO.box, I, [0, 0, -.72], [.011, .066, 1.16]], [GEO.box, D, [0, 0, -.62], [.014, .018, .95]], [GEO.cone, I, [0, 0, -1.35], [.008, .12, .047], point]],
+  axe: [[GEO.tube, W, [0, 0, -.24], [.016, .8, .016], along], [GEO.box, D, [0, 0, -.58], [.034, .06, .09]], [GEO.box, I, [0, -.08, -.58], [.016, .12, .13]], [GEO.box, I, [0, -.145, -.58], [.008, .03, .19]]],
+  battleaxe: [[GEO.tube, W, [0, 0, -.35], [.019, 1.4, .019], along], [GEO.box, D, [0, 0, -1], [.045, .07, .14]], ...[-1, 1].flatMap(q => [[GEO.box, I, [0, q * .1, -1], [.018, .14, .18]], [GEO.box, I, [0, q * .185, -1], [.009, .04, .29]]]), [GEO.cone, I, [0, 0, -1.11], [.02, .1, .02], point]],
+  mace: [[GEO.tube, K, [0, 0, -.2], [.016, .7, .016], along], [GEO.lo, D, [0, 0, -.6], .055], ...[0, 1, 2, 3, 4, 5].map(i => [GEO.box, I, [Math.cos(i * 1.047) * .06, Math.sin(i * 1.047) * .06, -.6], [.06, .014, .14], [0, 0, i * 1.047]])],
+  warhammer: [[GEO.tube, W, [0, 0, -.35], [.02, 1.4, .02], along], [GEO.box, D, [0, 0, -1.04], [.1, .26, .12]], [GEO.box, I, [0, -.15, -1.04], [.13, .05, .15]], [GEO.cone, I, [0, .2, -1.04], [.045, .16, .045]]],
+  spear: [[GEO.tube, W, [0, 0, -.35], [.015, 2, .015], along], [GEO.tube, D, [0, 0, -1.28], [.021, .09, .021], along], [GEO.cone, I, [0, 0, -1.41], [.012, .22, .038], point]],
+  halberd: [[GEO.tube, W, [0, 0, -.4], [.018, 2, .018], along], [GEO.cone, I, [0, 0, -1.5], [.014, .24, .03], point], [GEO.box, I, [0, -.1, -1.27], [.014, .17, .17]], [GEO.box, I, [0, -.19, -1.27], [.008, .03, .25]], [GEO.cone, I, [0, .1, -1.27], [.016, .16, .028]]],
+  staff: [[GEO.tube, W, [0, 0, -.1], [.018, 1.9, .018], along], [GEO.ring, Gd, [0, 0, -1.04], [.06, .06, .18], [0, Math.PI / 2, 0]], [GEO.ico, '#7fe0d6', [0, 0, -1.04], .04], [GEO.tube, Gd, [0, 0, -.94], [.023, .05, .023], along]],
+  bow: [[GEO.tube, K, [0, 0, 0], [.017, .16, .02]], ...[-1, 1].flatMap(q => [[GEO.tube, W, [0, q * .2, .035], [.013, .28, .017], [q * .3, 0, 0]], [GEO.tube, W, [0, q * .45, .15], [.01, .28, .013], [q * .55, 0, 0]]]), [GEO.tube, '#ded6c2', [0, 0, .22], [.002, 1.14, .002]]],
+  knives: [[GEO.box, K, [0, 0, .01], [.012, .022, .1]], [GEO.box, I, [0, 0, -.12], [.006, .028, .16]], [GEO.cone, I, [0, 0, -.235], [.0045, .07, .02], point]],
+  buckler: [[GEO.tube, D, [0, 0, -.05], [.22, .02, .22], along], [GEO.ring, Gd, [0, 0, -.06], [.21, .21, .4]], [GEO.ball, I, [0, 0, -.065], [.07, .07, .05]]],
   longsword: [[GEO.tube, K, [0, 0, .02], [.016, .25, .016], along], [GEO.lo, Gd, [0, 0, .16], .028], [GEO.box, Gd, [0, 0, -.11], [.03, .24, .03]], [GEO.box, I, [0, 0, -.55], [.009, .048, .86]], [GEO.box, D, [0, 0, -.5], [.012, .013, .74]], [GEO.cone, I, [0, 0, -1.01], [.0065, .1, .034], point]],
   shield: [[GEO.tube, '#7a4a2c', [0, 0, -.05], [.36, .035, .36], along], [GEO.ring, D, [0, 0, -.055], [.355, .355, .5]], [GEO.ball, I, [0, 0, -.07], [.09, .09, .05]], ...[0, 1, 2, 3].map(i => [GEO.box, '#2f5a63', [0, 0, -.07], [.05, .66, .012], [0, 0, i * .785]]), ...[0, 1, 2, 3, 4, 5, 6, 7].map(i => [GEO.lo, Gd, [Math.cos(i * .785) * .3, Math.sin(i * .785) * .3, -.075], .016])],
 };
 const geos = {};
+export const arrowMesh = () => { const m = new THREE.Mesh(geos.arrow ||= bake([[GEO.tube, W, [0, 0, 0], [.006, .7, .006], along], [GEO.cone, I, [0, 0, -.38], [.013, .07, .013], point], [GEO.box, '#e8e0cc', [0, 0, .29], [.004, .05, .11]], [GEO.box, '#b5482f', [0, 0, .29], [.05, .004, .11]]]), steel); m.castShadow = true; return m; };
 export function weaponMesh(id) { const g = new THREE.Group(), m = new THREE.Mesh(geos[id] ||= bake(MODELS[id]), steel); m.castShadow = m.receiveShadow = true; g.add(m); g.userData.id = id; return g; }
 
 // A weapon in someone's hand. It is pulled towards the hand by a spring: the heavier it is, the more it lags and the harder it lands

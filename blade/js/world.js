@@ -26,10 +26,10 @@ export function loadMap(id) {
   const L = def.light; hemi.color.set(L.sky); hemi.groundColor.set(L.ground); hemi.intensity = L.amb; sun.color.set(L.sun); sun.intensity = L.power; sun.userData.at = V(...L.at); scene.fog.color.set(L.fog[0]); scene.fog.near = L.fog[1]; scene.fog.far = L.fog[2]; scene.background.set(L.fog[0]);
   if (def.dome) { const d = new THREE.Mesh(new THREE.SphereGeometry(160, 24, 14), new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, fog: false, uniforms: { a: { value: new THREE.Color(L.fog[0]) }, b: { value: new THREE.Color(def.dome) } }, vertexShader: 'varying float h;void main(){h=normalize(position).y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}', fragmentShader: 'varying float h;uniform vec3 a,b;void main(){gl_FragColor=vec4(mix(a,b,smoothstep(0.02,.55,h)),1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' })); d.renderOrder = -1; group.add(d); m.ticks.push(() => d.position.copy(S.player?.feet || V())); }
   // Flickering light follows the nearest torches
-  m.torch = [0, 1].map(() => { const l = new THREE.PointLight('#ff9a42', 0, 11, 1.6); group.add(l); return l; });
+  m.torch = [0, 1].map(() => { const l = new THREE.PointLight(def.light.lamp || '#ff9a42', 0, 11, 1.6); group.add(l); return l; });
   scene.add(group); buildNav(m); ambience(def.sound); return m;
 }
-export function stepWorld(dt) { const m = S.map; if (!m) return; for (const f of m.ticks) f(S.time, dt); if (m.lights.length && S.player) { const near = [...m.lights].sort((a, b) => a.distanceToSquared(S.player.head) - b.distanceToSquared(S.player.head)); m.torch.forEach((l, i) => { if (near[i]) { l.position.copy(near[i]); l.intensity = 9 + Math.sin(S.time * 11 + i * 3) * 1.1 + Math.sin(S.time * 23 + i) * .8; } }); } }
+export function stepWorld(dt) { const m = S.map; if (!m) return; for (const f of m.ticks) f(S.time, dt); if (m.lights.length && S.player) { const near = [...m.lights].sort((a, b) => a.distanceToSquared(S.player.head) - b.distanceToSquared(S.player.head)); m.torch.forEach((l, i) => { if (near[i]) { l.position.copy(near[i]); l.intensity = (S.map.def.light.bright || 1) * 9 + Math.sin(S.time * 11 + i * 3) * 1.1 + Math.sin(S.time * 23 + i) * .8; } }); } }
 
 // Push a point out of the solid world. Returns true if it touched something
 export function collide(p, q, rad, fr, list = S.map.solids) {

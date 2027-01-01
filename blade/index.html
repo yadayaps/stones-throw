@@ -23,18 +23,19 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--brass);outline-offs
 #stat{position:fixed;right:76px;top:16px;font-weight:700;text-shadow:0 1px 3px #000;pointer-events:none;white-space:pre}
 #dot{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:var(--bone);box-shadow:0 0 0 2px #0007;pointer-events:none}
 #hurt,#slow{position:fixed;inset:0;pointer-events:none;opacity:0}#hurt{box-shadow:inset 0 0 110px 26px #b01c10}#slow{box-shadow:inset 0 0 130px 20px #c79a3a88;transition:opacity .25s}
-#msg{position:fixed;left:16px;right:16px;top:20%;text-align:center;font:600 clamp(20px,3.4vw,30px)/1.15 "Grenze Gotisch",Georgia,serif;text-shadow:0 2px 6px #000;pointer-events:none}
+#msg{position:fixed;left:16px;right:16px;top:25%;text-align:center;font:600 clamp(20px,3.4vw,30px)/1.15 "Grenze Gotisch",Georgia,serif;text-shadow:0 2px 6px #000;pointer-events:none}
 #touch,#tPause{display:none}#touch{position:fixed;right:10px;bottom:14px;grid-template-columns:repeat(3,70px);gap:7px}#touch button,#tPause{justify-content:center;min-height:56px;padding:2px;text-align:center;font-size:15px;opacity:.86}#tPause{position:fixed;right:10px;top:10px;width:60px;min-height:44px}
 #stick{position:fixed;width:104px;height:104px;margin:-52px;border:2px solid #f2e7cf88;border-radius:50%;pointer-events:none}#stick i{position:absolute;left:32px;top:32px;width:38px;height:38px;border-radius:50%;background:#f2e7cfaa}
-#hud,#stat,#dot{visibility:hidden}body.on #hud,body.on #stat,body.on #dot{visibility:visible}[hidden]{display:none!important}
-@media(pointer:coarse){body.on #touch{display:grid}body.on #tPause{display:block}}
+#spell{position:fixed;left:16px;bottom:16px;font-weight:700;text-shadow:0 1px 3px #000;pointer-events:none;white-space:pre}#boss{position:fixed;left:50%;top:14px;width:min(360px,46vw);transform:translateX(-50%);text-align:center;font:600 22px "Grenze Gotisch",Georgia,serif;text-shadow:0 1px 3px #000;pointer-events:none}#touch .name{grid-column:1/-1;min-height:40px}
+#hud,#stat,#dot,#spell{visibility:hidden}body.on #hud,body.on #stat,body.on #dot,body.on #spell{visibility:visible}body:not(.on) #msg{visibility:hidden}[hidden]{display:none!important}
+@media(max-width:700px){#boss{top:118px;width:80vw}}@media(pointer:coarse){#spell{display:none}body.on #touch{display:grid}body.on #tPause{display:block}}
 </style>
 </head>
 <body>
 <div id="hurt"></div><div id="slow"></div><div id="dot"></div><div id="msg" role="status"></div><div id="stat"></div>
 <div id="hud">Health<div class="bar"><i id="hp" style="background:#c9432f"></i></div>Mana<div class="bar"><i id="mana" style="background:#4f8fc9"></i></div>Focus<div class="bar"><i id="focus" style="background:#d8b25a"></i></div></div>
-<div id="stick" hidden><i></i></div><button id="tPause">Pause</button>
-<div id="touch"><button id="tThr">Throw</button><button id="tInf">Infuse</button><button id="tFoc">Slow</button><button id="tKick">Kick</button><button id="tUse">Grab</button><button id="tJmp">Jump</button><button id="tSpl">Spell</button><button id="tBlk">Block</button><button id="tAtk" class="hot">Attack</button></div>
+<div id="spell"></div><div id="boss" hidden>The Warden Below<div class="bar"><i id="bossbar" style="background:#c9432f"></i></div></div><div id="stick" hidden><i></i></div><button id="tPause">Pause</button>
+<div id="touch"><button id="tName" class="name">Fire</button><button id="tThr">Throw</button><button id="tInf">Infuse</button><button id="tFoc">Slow</button><button id="tKick">Kick</button><button id="tUse">Grab</button><button id="tJmp">Jump</button><button id="tSpl">Spell</button><button id="tBlk">Block</button><button id="tAtk" class="hot">Attack</button></div>
 <main id="menu"><h1 id="title">Blade and Spell</h1><p id="text"></p><div id="items"></div><button id="vr" class="hot" hidden>Enter VR</button><a class="b" href="../index.html" style="margin-top:8px">Back to all games</a></main>
 <script type="module" src="js/main.js"></script>
 </body>

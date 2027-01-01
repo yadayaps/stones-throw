@@ -1,6 +1,14 @@
-// ENEMY STATS. armor: hard 0..1 is how much it stops, hp is how much blunt force breaks it.
+// ENEMY STATS. armor: [how much it stops 0..1, how much blunt force breaks it].
 // skill multiplies block and parry chances. morale: below 35 they back off, below 15 they run.
+// ranged: [closest, furthest] distance they like to shoot from. heavy: can't be lifted with force magic.
 export const ENEMIES = {
-  swordsman: { name: 'Swordsman', hp: 75, size: 1, speed: 2.5, weapons: ['longsword'], off: null, skill: 1, aggression: 1, morale: 80, poise: 1.1, damage: 1, xp: 12,
-    look: { top: '#5a2f2a', legs: '#3b3328', kind: 'leather' }, armor: { head: [0, 0], torso: [.25, 40], arm: [0, 0], leg: [0, 0] } },
+  brawler: { name: 'Brawler', hp: 62, size: 1.04, speed: 3, weapons: [], off: null, skill: .5, aggression: 1.5, morale: 65, poise: 1, damage: 1.3, xp: 8, look: { top: '#6a4a34', legs: '#4a4034', kind: 'bare' }, armor: {} },
+  swordsman: { name: 'Swordsman', hp: 75, size: 1, speed: 2.5, weapons: ['longsword', 'shortsword', 'axe'], off: null, skill: 1, aggression: 1, morale: 80, poise: 1.1, damage: 1, xp: 12, look: { top: '#5a2f2a', legs: '#3b3328', kind: 'leather' }, armor: { torso: [.25, 40] } },
+  guard: { name: 'Shield guard', hp: 85, size: 1.02, speed: 2, weapons: ['spear', 'mace', 'shortsword'], off: 'shield', skill: 1.5, aggression: .6, morale: 95, poise: 1.5, damage: 1, xp: 18, leader: true, look: { top: '#2f4a5a', legs: '#2e3338', kind: 'leather', helm: '#7f8a94' }, armor: { head: [.5, 40], torso: [.3, 50] } },
+  archer: { name: 'Archer', hp: 52, size: .97, speed: 2.7, weapons: ['bow'], off: null, skill: .4, aggression: 1, morale: 60, poise: .8, damage: 1, xp: 14, ranged: [5.5, 13], shot: { type: 'arrow', damage: 13, speed: 24, aim: 1, every: 2 }, look: { top: '#4a5a34', legs: '#3c3a2a', kind: 'archer' }, armor: {} },
+  mage: { name: 'Mage', hp: 58, size: 1, speed: 2.1, weapons: ['staff'], off: null, skill: .7, aggression: 1, morale: 70, poise: .9, damage: 1, xp: 20, ranged: [5, 11], shot: { type: 'magic', damage: 15, speed: 10.5, aim: 1.1, every: 2.6 }, look: { top: '#4a2f5e', legs: '#2c2436', kind: 'robe', trim: '#c9a24a' }, armor: {} },
+  knight: { name: 'Heavy knight', hp: 120, size: 1.1, speed: 1.75, weapons: ['greatsword', 'warhammer', 'halberd', 'battleaxe'], off: null, skill: 1.1, aggression: .9, morale: 130, poise: 2.6, damage: 1, xp: 32, leader: true, look: { top: '#3a3f46', legs: '#2e3238', plate: '#8a919b', helm: '#8a919b', fullHelm: true }, armor: { head: [.85, 60], torso: [.85, 110], arm: [.5, 60], leg: [.5, 60] } },
+  boss: { name: 'The Warden Below', hp: 430, size: 1.28, speed: 2, weapons: ['battleaxe'], off: null, skill: 1.2, aggression: 1.4, morale: 999, poise: 5, damage: 1.1, xp: 150, heavy: true, fearless: true, slam: { every: 7, radius: 4.2, damage: 30 }, look: { top: '#2c2433', legs: '#211c26', plate: '#4d5a6e', helm: '#4d5a6e', fullHelm: true, horns: true }, armor: { head: [.7, 130], torso: [.7, 220], arm: [.3, 90], leg: [.3, 90] } },
 };
+// Who turns up in each survival wave. After the last one they repeat with more people.
+export const WAVES = [['swordsman'], ['brawler', 'brawler'], ['swordsman', 'archer'], ['guard', 'swordsman', 'brawler'], ['mage', 'swordsman', 'swordsman'], ['guard', 'guard', 'archer', 'archer'], ['knight', 'swordsman', 'mage'], ['brawler', 'brawler', 'brawler', 'guard', 'archer'], ['knight', 'knight', 'mage', 'archer', 'guard'], ['boss', 'swordsman', 'swordsman']];
