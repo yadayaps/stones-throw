@@ -18,9 +18,9 @@ p{margin:8px 0 0}
 button{min-height:48px;padding:8px 22px;border:0;border-radius:12px;font-size:20px;color:var(--ink);background:var(--sun);box-shadow:0 4px 0 #c78d0b;cursor:pointer}
 button:active{transform:translateY(3px);box-shadow:0 1px 0 #c78d0b}
 button:focus-visible{outline:4px solid var(--ink);outline-offset:3px}
-#blade,#gunk,#more{display:inline-flex;align-items:center;min-height:48px;padding:8px 22px;border-radius:12px;font:400 20px "Lilita One",Impact,sans-serif;color:#14170f;background:#a6e22b;box-shadow:0 4px 0 #5f8a0c;text-decoration:none}
+#blade,#shoot,#gunk,#more{display:inline-flex;align-items:center;min-height:48px;padding:8px 22px;border-radius:12px;font:400 20px "Lilita One",Impact,sans-serif;color:#14170f;background:#a6e22b;box-shadow:0 4px 0 #5f8a0c;text-decoration:none}
 #more{color:#fff;background:#3b1d3a;box-shadow:0 4px 0 #1a0a1a}
-#blade:focus-visible,#gunk:focus-visible,#more:focus-visible{outline:4px solid var(--ink);outline-offset:3px}
+#blade:focus-visible,#shoot:focus-visible,#gunk:focus-visible,#more:focus-visible{outline:4px solid var(--ink);outline-offset:3px}
 button.alt{background:var(--brick);color:#fff;box-shadow:0 4px 0 #94240f}
 #menu{position:fixed;left:16px;right:16px;bottom:16px;max-width:600px;margin:auto;padding:20px 22px 22px;background:var(--cream);border-radius:20px;box-shadow:0 6px 0 #3b1d3a40}
 #menu .row{display:flex;flex-wrap:wrap;gap:12px;margin-top:14px}
@@ -50,7 +50,7 @@ button.alt{background:var(--brick);color:#fff;box-shadow:0 4px 0 #94240f}
 <main id="menu">
   <h1 id="title">Stone's Throw</h1>
   <p id="blurb">Hold to wind up, release to throw. Aim for heads, and lean with A and D when they throw tomatoes back.</p>
-  <div class="row"><a id="blade" href="blade/index.html">Main game: Blade and Spell</a><button id="play" disabled>Loading</button><button id="vr" class="alt" hidden>Enter VR</button><a id="gunk" href="gunk.html">Gunk</a><a id="more" href="games.html">10 more games</a></div>
+  <div class="row"><a id="blade" href="blade/index.html">Main game: Blade and Spell</a><a id="shoot" href="shootout/index.html">Shootout</a><button id="play" disabled>Loading</button><button id="vr" class="alt" hidden>Enter VR</button><a id="gunk" href="gunk.html">Gunk</a><a id="more" href="games.html">10 more games</a></div>
   <p id="vrnote">Checking for a headset.</p>
 </main>
 
