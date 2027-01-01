@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Blade and Spell</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Grenze+Gotisch:wght@600&family=Alegreya:wght@500;700&display=swap" rel="stylesheet">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js"}}</script>
+<style>
+:root{color-scheme:dark;--deep:#10201f;--bone:#f2e7cf;--rust:#b5482f;--brass:#d8b25a}
+*{box-sizing:border-box;min-width:0}html,body{height:100%;margin:0}
+body{background:var(--deep);color:var(--bone);font:500 18px/1.4 Alegreya,Georgia,serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+h1{margin:0;font:600 clamp(40px,9vw,76px)/1 "Grenze Gotisch",Georgia,serif}
+#text{margin:10px 0 0;max-width:60ch;text-wrap:pretty}
+button,a.b{display:flex;align-items:center;width:100%;min-height:48px;padding:9px 16px;border:0;border-radius:3px;font:700 18px Alegreya,Georgia,serif;text-align:left;color:var(--bone);background:#274442;text-decoration:none;cursor:pointer}
+button:hover,a.b:hover{background:#35605c}button.hot{background:var(--rust)}button.hot:hover{background:#cb573b}
+button:focus-visible,a:focus-visible{outline:3px solid var(--brass);outline-offset:2px}
+#menu{position:fixed;inset:0 auto 0 0;width:min(460px,100%);overflow-y:auto;padding:max(24px,6vh) 24px 32px;background:#10201fe8}
+#items{display:grid;gap:8px;margin:22px 0 8px}
+#hud{position:fixed;left:16px;top:14px;width:170px;pointer-events:none;font-size:15px;text-shadow:0 1px 3px #000}
+.bar{height:10px;margin:2px 0 7px;border-radius:2px;background:#000a;overflow:hidden}.bar i{display:block;height:100%;transform-origin:left}
+#stat{position:fixed;right:76px;top:16px;font-weight:700;text-shadow:0 1px 3px #000;pointer-events:none;white-space:pre}
+#dot{position:fixed;left:50%;top:50%;width:6px;height:6px;margin:-3px;border-radius:50%;background:var(--bone);box-shadow:0 0 0 2px #0007;pointer-events:none}
+#hurt,#slow{position:fixed;inset:0;pointer-events:none;opacity:0}#hurt{box-shadow:inset 0 0 110px 26px #b01c10}#slow{box-shadow:inset 0 0 130px 20px #c79a3a88;transition:opacity .25s}
+#msg{position:fixed;left:16px;right:16px;top:20%;text-align:center;font:600 clamp(20px,3.4vw,30px)/1.15 "Grenze Gotisch",Georgia,serif;text-shadow:0 2px 6px #000;pointer-events:none}
+#touch,#tPause{display:none}#touch{position:fixed;right:10px;bottom:14px;grid-template-columns:repeat(3,70px);gap:7px}#touch button,#tPause{justify-content:center;min-height:56px;padding:2px;text-align:center;font-size:15px;opacity:.86}#tPause{position:fixed;right:10px;top:10px;width:60px;min-height:44px}
+#stick{position:fixed;width:104px;height:104px;margin:-52px;border:2px solid #f2e7cf88;border-radius:50%;pointer-events:none}#stick i{position:absolute;left:32px;top:32px;width:38px;height:38px;border-radius:50%;background:#f2e7cfaa}
+#hud,#stat,#dot{visibility:hidden}body.on #hud,body.on #stat,body.on #dot{visibility:visible}[hidden]{display:none!important}
+@media(pointer:coarse){body.on #touch{display:grid}body.on #tPause{display:block}}
+</style>
+</head>
+<body>
+<div id="hurt"></div><div id="slow"></div><div id="dot"></div><div id="msg" role="status"></div><div id="stat"></div>
+<div id="hud">Health<div class="bar"><i id="hp" style="background:#c9432f"></i></div>Mana<div class="bar"><i id="mana" style="background:#4f8fc9"></i></div>Focus<div class="bar"><i id="focus" style="background:#d8b25a"></i></div></div>
+<div id="stick" hidden><i></i></div><button id="tPause">Pause</button>
+<div id="touch"><button id="tThr">Throw</button><button id="tInf">Infuse</button><button id="tFoc">Slow</button><button id="tKick">Kick</button><button id="tUse">Grab</button><button id="tJmp">Jump</button><button id="tSpl">Spell</button><button id="tBlk">Block</button><button id="tAtk" class="hot">Attack</button></div>
+<main id="menu"><h1 id="title">Blade and Spell</h1><p id="text"></p><div id="items"></div><button id="vr" class="hot" hidden>Enter VR</button><a class="b" href="../index.html" style="margin-top:8px">Back to all games</a></main>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

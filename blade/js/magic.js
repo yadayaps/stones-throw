@@ -1,0 +1,23 @@
+// Spells: casting, projectiles, burning and infused weapons. Numbers live in data/spells.js.
+import { S, scene, V, GEO, rand, clamp, add, glow, flatDist } from './core.js';
+import { SPELLS, INFUSE } from '../data/spells.js'; import { save } from './save.js'; import { sfx } from './sound.js'; import { puff, flash, wave, word } from './fx.js'; import { strike, shove, fall, kill } from './combat.js'; import { segHit, NECK, PL } from './ragdoll.js'; import { noise } from './ai.js';
+export const mod = (spell, key) => S.mods?.[spell + '.' + key] ?? 1;
+export const stat = (spell, key) => SPELLS[spell][key] * mod(spell, key);
+// c is how long the spell was held. Returns false if it could not be cast
+export function cast(id, from, dir, c) {
+  const P = S.player, sp = SPELLS[id], k = clamp(c / stat(id, 'chargeTime'), 0, 1), pow = 1 + (stat(id, 'charged') - 1) * (k >= 1 ? 1 : k * .6), cost = stat(id, 'mana') * (1 + k * .6); if (P.mana < cost) { sfx.fizzle(); S.hooks.note?.('Not enough mana'); return false; } P.mana -= cost; P.castAt = S.time; S.threat = { spell: id, t: S.time, from: from.clone(), dir: dir.clone() }; learn('spell:' + id); CAST[id](from, dir, pow, k); noise(from, 14); return true;
+}
+export function learn(move) { S.habits ||= {}; for (const k in S.habits) S.habits[k] *= .9; S.habits[move] = (S.habits[move] || 0) + 1; }
+const CAST = {
+  fire(from, dir, pow) { sfx.fire(from, pow / 2); flash(from, '#ff9a3a', 18); ball({ id: 'fire', p: from.clone(), v: dir.clone().multiplyScalar(stat('fire', 'speed')), pow, r: .07 + pow * .045, color: '#ffa23a', hurts: 'enemy' }); },
+};
+export function ball(b) { b.m = add(scene, GEO.ball, glow(b.color), b.p.toArray(), b.r, [0, 0, 0], false); b.t = 3; S.shots.push(b); return b; }
+export function stepShots(dt) { for (let i = S.shots.length; i--;) { const b = S.shots[i], a = b.p.clone(); b.v.y -= (b.grav ?? 1.2) * dt; b.p.addScaledVector(b.v, dt); b.t -= dt; b.m.position.copy(b.p); b.step?.(b, a, dt); if (b.color) puff(b.p, 2, b.color, { speed: .5, up: .5, life: .35, size: b.r * 1.8 }); const q = b.hurts === 'enemy' ? segHit(a, b.p, b.r) : null, wall = S.map.blocked(a, b.p) || S.map.ground(b.p.x, b.p.z, b.p.y, 0) > b.p.y || b.p.y < S.map.waterY; if (q || wall || b.t < 0 || b.end) { (HIT[b.id] || b.hit)?.(b, q, dt); b.m.removeFromParent(); S.shots.splice(i, 1); } } }
+const HIT = {
+  fire(b, q) { const wet = b.p.y < S.map.waterY + .15, R = stat('fire', 'radius') * (.7 + b.pow * .35); sfx.boom(b.p, .4 + b.pow * .25); flash(b.p, '#ff9a3a', 30 * b.pow); wave(b.p, '#ffb347', .18, 7 * b.pow); puff(b.p, 30 * b.pow, '#ff7a1a', { speed: 2.4, up: 1, life: .6, size: .16 }); if (wet) { puff(b.p, 30, '#8a9a9a', { speed: 1, up: 1.6, life: 1.1, size: .3 }); sfx.splash(b.p); }
+    for (const r of [...S.enemies]) { const d = Math.min(r.p[NECK].distanceTo(b.p), r.p[PL].distanceTo(b.p)); if (d > R + .35 && q?.r !== r) continue; const f = q?.r === r ? 1 : clamp(1.2 - d / R, .25, .8), dir = r.p[NECK].clone().sub(b.p).setY(.35).normalize(); strike(r, q?.r === r ? q.k : 1, q?.r === r ? q.at : r.p[NECK].clone(), { dir, damage: stat('fire', 'damage') * b.pow * f, poise: 3 * b.pow * f, push: 2, magic: true, quiet: true }); shove(r, dir.multiplyScalar(SPELLS.fire.push * f * b.pow * .5 / r.size)); if (b.pow > 1.8 && f > .5) fall(r, 1.3); statusHit(r, 'fire', b.pow, b.p); } S.hooks.blast?.(b.p, R, b.pow); },
+};
+// Status effects, from a spell or an infused weapon
+export function statusHit(r, id, pow, at) { const f = r.fx; if (id === 'fire') { if (r.p[PL].y < S.map.waterY + .3 && r.down > 0) return; f.burn = Math.max(f.burn, stat('fire', 'burn') * Math.min(1.5, .7 + pow * .3)); if (pow === 1 && at) strike(r, 1, at, { dir: V(0, 1, 0), damage: stat('fire', 'infuseDamage'), push: .3, poise: .5, magic: true, quiet: true }); } }
+export function stepStatus(r, dt) { const f = r.fx; if (f.burn > 0) { f.burn -= dt; if (Math.random() < dt * 40) puff(r.p[Math.random() * 14 | 0], 1, Math.random() < .5 ? '#ff8a2a' : '#ffc04a', { speed: .25, up: 1.3, life: .5, size: .17 }); if (!r.dead) { r.hp -= stat('fire', 'burnDps') * dt; r.morale -= dt * 4; if (r.hp <= 0) kill(r); } if (r.p[PL].y < S.map.waterY + .25 && f.burn > 0) { f.burn = 0; puff(r.p[PL], 20, '#8a9a9a', { speed: .7, up: 1.5, life: .9, size: .25 }); } } }
+export function infuse(h, id) { const P = S.player; if (!h || h.w.kind === 'shield') { S.hooks.note?.('Hold a weapon to infuse it'); return false; } if (P.mana < INFUSE.mana) { sfx.fizzle(); S.hooks.note?.('Not enough mana'); return false; } P.mana -= INFUSE.mana; h.infuse = { id, t: INFUSE.time * mod(id, 'infuseTime') }; sfx[id]?.(h.m.position, .5); flash(h.tip, SPELLS[id].color, 16); puff(h.tip, 24, SPELLS[id].color, { speed: 1, up: .5, life: .5, size: .1 }); return true; }
