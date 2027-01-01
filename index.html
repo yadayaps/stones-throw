@@ -1,0 +1,671 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Stone's Throw</title>
+<meta name="claude:search" content="A cartoon VR arcade game. The player stands behind a garden wall and throws rocks at silly cartoon people strolling down the road, scoring for distance, head shots and streaks while dodging the tomatoes they throw back. Sunny low-poly street, 90-second rounds. Runs in a WebXR headset browser, or with mouse or touch. Also: rock throwing game, carnival shooting gallery, WebXR game.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--ink:#3b1d3a;--sun:#ffd23f;--brick:#e4472f;--cream:#fff6e0}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:#62c6d8;color:var(--ink);font:600 16px/1.45 Nunito,system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+h1,button,.hud b{font-family:"Lilita One",Impact,sans-serif;font-weight:400}
+h1{margin:0;font-size:clamp(36px,8vw,52px);line-height:1}
+p{margin:8px 0 0}
+button{min-height:48px;padding:8px 22px;border:0;border-radius:12px;font-size:20px;color:var(--ink);background:var(--sun);box-shadow:0 4px 0 #c78d0b;cursor:pointer}
+button:active{transform:translateY(3px);box-shadow:0 1px 0 #c78d0b}
+button:focus-visible{outline:4px solid var(--ink);outline-offset:3px}
+button.alt{background:var(--brick);color:#fff;box-shadow:0 4px 0 #94240f}
+#menu{position:fixed;left:16px;right:16px;bottom:16px;max-width:600px;margin:auto;padding:20px 22px 22px;background:var(--cream);border-radius:20px;box-shadow:0 6px 0 #3b1d3a40}
+#menu .row{display:flex;flex-wrap:wrap;gap:12px;margin-top:14px}
+#vrnote{font-size:14px}
+.hud{position:fixed;top:14px;left:16px;right:16px;display:flex;justify-content:space-between;align-items:flex-start;pointer-events:none}
+.hud div{padding:6px 14px;background:var(--cream);border-radius:12px;line-height:1.15;font-size:14px}
+.hud b{display:block;font-size:28px;font-variant-numeric:tabular-nums}
+#sound{position:fixed;right:16px;top:86px;min-height:44px;font-size:15px;padding:6px 14px;background:var(--cream);box-shadow:none}
+.lean{position:fixed;bottom:20px;display:none;min-height:60px}
+#leanL{left:16px}#leanR{right:16px}
+#power{position:fixed;width:84px;height:12px;margin:26px 0 0 -42px;border-radius:6px;background:#3b1d3a99;overflow:hidden;pointer-events:none}
+#power i{display:block;height:100%;width:100%;background:var(--sun);transform-origin:left}
+[hidden]{display:none!important}
+@media(pointer:coarse){body.playing .lean{display:block}}
+</style>
+</head>
+<body>
+<div class="hud" id="hud" hidden>
+  <div>Score<b id="score">0</b></div>
+  <div>Streak<b id="combo">x1</b></div>
+  <div>Time<b id="time">90</b></div>
+</div>
+<button id="sound" aria-pressed="true">Sound on</button>
+<div id="power" hidden><i></i></div>
+<button class="lean" id="leanL">Lean left</button>
+<button class="lean" id="leanR">Lean right</button>
+<main id="menu">
+  <h1 id="title">Stone's Throw</h1>
+  <p id="blurb">Hold to wind up, release to throw. Aim for heads, and lean with A and D when they throw tomatoes back.</p>
+  <div class="row"><button id="play" disabled>Loading</button><button id="vr" class="alt" hidden>Enter VR</button></div>
+  <p id="vrnote">Checking for a headset.</p>
+</main>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+let THREE;
+try {
+  THREE = await import('https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.min.js');
+} catch (e) {
+  $('play').textContent = 'Could not load';
+  $('vrnote').textContent = 'The 3D library did not download. Check your connection and reload.';
+  throw e;
+}
+
+// ---------- Tuning: change these to change how the game feels ----------
+const ROUND = 90;               // seconds
+const GRAVITY = 9.8;
+const VR_THROW_BOOST = 1.5;     // real arm speed is multiplied by this
+const LANES = [{ z: -5.5, pts: 10 }, { z: -8, pts: 20 }, { z: -10.5, pts: 30 }];
+const TOMATO_PENALTY = 5;       // seconds lost when one hits you
+const EDGE = 15;                // where people appear and leave, in metres
+
+const rand = (a, b) => a + Math.random() * (b - a);
+const pick = a => a[Math.floor(Math.random() * a.length)];
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+
+// ---------- Renderer and light ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local-floor');
+document.body.prepend(renderer.domElement);
+const canvas = renderer.domElement;
+
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog('#ffdfae', 24, 85);
+const camera = new THREE.PerspectiveCamera(60, 1, 0.05, 200);
+camera.position.set(0, 1.65, 0);
+scene.add(camera);
+scene.add(new THREE.HemisphereLight('#d6f3ff', '#c98f5a', 1.7));
+const sun = new THREE.DirectionalLight('#ffe3ae', 2.7);
+sun.position.set(-12, 15, 7);
+sun.target.position.set(0, 0, -8);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+Object.assign(sun.shadow.camera, { left: -22, right: 22, top: 16, bottom: -16, near: 1, far: 50 });
+sun.shadow.normalBias = 0.05;
+scene.add(sun, sun.target);
+
+// ---------- Geometry helpers: bake many coloured shapes into one mesh ----------
+const box = new THREE.BoxGeometry(1, 1, 1);
+const ball = new THREE.SphereGeometry(1, 18, 12);
+const tube = new THREE.CylinderGeometry(1, 1, 1, 14);
+const cone = new THREE.ConeGeometry(1, 1, 14);
+const pebble = new THREE.DodecahedronGeometry(1, 0);
+const blob = new THREE.IcosahedronGeometry(1, 1);
+const prism = (() => {
+  const s = new THREE.Shape([new THREE.Vector2(-.5, 0), new THREE.Vector2(.5, 0), new THREE.Vector2(0, 1)]);
+  return new THREE.ExtrudeGeometry(s, { depth: 1, bevelEnabled: false }).translate(0, 0, -.5);
+})();
+const paint = new THREE.MeshLambertMaterial({ vertexColors: true });
+
+// part = [geometry, colour, [x,y,z], scale (number or [x,y,z]), [rx,ry,rz]]
+function bake(parts) {
+  const pos = [], nor = [], col = [], c = new THREE.Color();
+  for (const [geo, colour, p = [0, 0, 0], s = 1, r = [0, 0, 0]] of parts) {
+    const g = geo.index ? geo.toNonIndexed() : geo.clone();
+    const sc = Array.isArray(s) ? V(...s) : V(s, s, s);
+    g.applyMatrix4(new THREE.Matrix4().compose(V(...p), new THREE.Quaternion().setFromEuler(new THREE.Euler(...r)), sc));
+    c.set(colour);
+    for (const v of g.attributes.position.array) pos.push(v);
+    for (const v of g.attributes.normal.array) nor.push(v);
+    for (let i = 0; i < g.attributes.position.count; i++) col.push(c.r, c.g, c.b);
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  out.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  out.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  return out;
+}
+function mesh(parts, cast = true, receive = false) {
+  const m = new THREE.Mesh(bake(parts), paint);
+  m.castShadow = cast; m.receiveShadow = receive;
+  return m;
+}
+
+// ---------- The street ----------
+{
+  const sky = new THREE.Mesh(new THREE.SphereGeometry(120, 24, 16), new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    vertexShader: 'varying float h;void main(){h=normalize(position).y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader: `varying float h;void main(){
+      vec3 c=mix(vec3(1.,.85,.62),vec3(.55,.84,.86),smoothstep(0.,.28,h));
+      c=mix(c,vec3(.16,.58,.78),smoothstep(.2,.9,h));gl_FragColor=vec4(c,1.);}` }));
+  scene.add(sky);
+
+  const flat = [
+    [box, '#7dbb4b', [0, -.15, 10], [90, .3, 27]],
+    [box, '#e9cfa4', [0, -.08, -3.9], [90, .24, 1]],
+    [box, '#6d6178', [0, -.16, -8.2], [90, .3, 8]],
+    [box, '#e9cfa4', [0, -.08, -13.2], [90, .24, 2.2]],
+    [box, '#8fc455', [0, -.15, -40], [140, .3, 52]],
+  ];
+  for (let x = -44; x < 45; x += 3) flat.push([box, '#ffe9ad', [x, -.005, -8.2], [1.4, .02, .14]]);
+  for (let x = -44; x < 45; x += 2) for (const z of [-3.9, -13.2]) flat.push([box, '#c9a878', [x, .041, z], [.04, .006, z < -5 ? 2.2 : 1]]);
+  scene.add(mesh(flat, false, true));
+
+  const s = [];
+  const walls = ['#f2784b', '#ffd27a', '#4fb3a5', '#f7a6a0', '#fff0cf', '#d9533f', '#7fb6d9'];
+  let x = -34, i = 0;
+  while (x < 34) {
+    const w = rand(4.6, 6), h = rand(3.8, 5.6), cx = x + w / 2, zf = -15.6, d = 5;
+    s.push([box, walls[i % walls.length], [cx, h / 2, zf - d / 2], [w, h, d]]);
+    s.push([prism, pick(['#8c3b46', '#5c4a72', '#b3492f']), [cx, h, zf - d / 2], [w + .6, 2, d + .6], [0, 0, 0]]);
+    s.push([box, '#a2513d', [cx + w * .28, h + 1.5, zf - 2], [.55, 1.7, .55]]);
+    const door = pick(['#3b6c8f', '#8c2f39', '#2f6b57']);
+    s.push([box, '#fff6e0', [cx, 1.1, zf], [1.3, 2.3, .12]], [box, door, [cx, 1.05, zf + .05], [1.05, 2.1, .12]], [ball, '#ffd23f', [cx + .38, 1.05, zf + .14], .06]);
+    s.push([box, '#d8b98d', [cx, .1, zf + .4], [1.6, .25, .7]]);
+    for (const [wx, wy] of [[-1.55, 1.5], [1.55, 1.5], [-1.3, 3.1], [1.3, 3.1]]) {
+      s.push([box, '#fff6e0', [cx + wx, wy, zf], [1.1, 1.1, .14]], [box, '#4b7f9b', [cx + wx, wy, zf + .04], [.88, .88, .14]],
+        [box, '#fff6e0', [cx + wx, wy, zf + .08], [.07, .9, .1]], [box, door, [cx + wx, wy - .68, zf + .15], [1.15, .22, .34]]);
+      for (let k = -2; k < 3; k++) s.push([ball, pick(['#e4472f', '#ff9ec0', '#ffd23f']), [cx + wx + k * .22, wy - .5, zf + .18], .12]);
+    }
+    x += w + .5; i++;
+  }
+  for (let k = 0; k < 12; k++) s.push([ball, k % 2 ? '#8dbf78' : '#a9cb83', [-66 + k * 12, -3, -58 - (k % 3) * 6], [13, rand(11, 18), 8]]);
+  const tree = (x, z, h) => {
+    s.push([tube, '#7a4b36', [x, h / 2, z], [.16, h, .16]]);
+    for (const [a, b, c, r] of [[0, .5, 0, 1.1], [-.7, 0, .2, .8], [.7, .1, -.1, .85], [.1, 1.2, 0, .75]]) s.push([blob, pick(['#4f9d45', '#5fae4a', '#3f8b46']), [x + a, h + b, z + c], r]);
+  };
+  tree(-8.5, -13.8, 2.7); tree(8.8, -13.8, 2.5); tree(-17, -13.8, 2.9); tree(18, -13.8, 2.6); tree(-7, 1.5, 3); tree(7.5, .5, 2.8);
+  for (const lx of [-12.5, 4.9, 13.5]) s.push([tube, '#34304a', [lx, 1.9, -12.5], [.06, 3.8, .06]], [ball, '#fff1b8', [lx, 3.95, -12.5], .24], [cone, '#34304a', [lx, 4.22, -12.5], [.32, .25, .32]]);
+  // Garden wall with the rock pile
+  for (let k = -9; k < 10; k++) for (let r = 0; r < 3; r++)
+    s.push([box, pick(['#c9674a', '#d47a56', '#b95a42']), [k * .62 + (r % 2) * .31, .13 + r * .25, -1.25], [.58, .22, .34]]);
+  s.push([box, '#f0d9ac', [0, .82, -1.25], [12.2, .1, .46]]);
+  for (let k = 0; k < 26; k++) s.push([pebble, pick(['#8a8492', '#a19aa6', '#77707f']), [.95 + rand(-.38, .38), .92 + rand(0, .16), -1.25 + rand(-.14, .14)], rand(.055, .09), [rand(0, 3), rand(0, 3), 0]]);
+  scene.add(mesh(s, true, true));
+
+  const clouds = [];
+  for (let k = 0; k < 9; k++) { const cx = -64 + k * 16, cy = rand(22, 34); for (let j = 0; j < 4; j++) clouds.push([ball, '#fffaf0', [cx + j * 3, cy + (j % 2), -75], [3.4, 1.9, 1.6]]); }
+  const cm = new THREE.Mesh(bake(clouds), new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }));
+  scene.add(cm);
+}
+
+// ---------- Canvas text: scoreboard, start sign, speech bubbles ----------
+const FONT = '"Lilita One",Impact,sans-serif';
+function panel(w, h, pxW, pxH) {
+  const c = document.createElement('canvas'); c.width = pxW; c.height = pxH;
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 4;
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ map: t, fog: false }));
+  m.userData = { g: c.getContext('2d'), t };
+  return m;
+}
+const board = panel(7.6, 3.2, 1216, 512);
+board.position.set(0, 7.3, -14.9);
+scene.add(board, mesh([
+  [box, '#5b3350', [0, 7.3, -15.05], [8, 3.6, .2]], [tube, '#5b3350', [-3, 3, -15.1], [.12, 6, .12]], [tube, '#5b3350', [3, 3, -15.1], [.12, 6, .12]]]));
+const sign = new THREE.Group();
+{
+  const f = panel(1.5, .9, 750, 450);
+  f.position.set(0, 1.5, .05); sign.add(f); sign.userData.face = f;
+  sign.add(mesh([[box, '#7a4b36', [0, 1.5, 0], [1.64, 1.04, .08]], [box, '#7a4b36', [0, .6, -.02], [.12, 1.2, .08]]]));
+  sign.position.set(0, 0, -3.7); sign.visible = false; scene.add(sign); // the sign is the VR start button
+}
+function drawBoard() {
+  const { g, t } = board.userData;
+  g.fillStyle = '#fff6e0'; g.fillRect(0, 0, 1216, 512);
+  g.textAlign = 'center'; g.fillStyle = '#3b1d3a';
+  const col = (x, label, val, c = '#3b1d3a') => { g.fillStyle = '#3b1d3a'; g.font = `62px ${FONT}`; g.fillText(label, x, 130); g.fillStyle = c; g.font = `190px ${FONT}`; g.fillText(val, x, 330); };
+  col(300, 'Score', G.score); col(700, 'Streak', 'x' + mult()); col(1010, 'Time', Math.ceil(G.time), G.time <= 10 ? '#e4472f' : '#3b1d3a');
+  g.fillStyle = '#e4472f'; g.fillRect(0, 410, 1216, 102);
+  g.fillStyle = '#fff'; g.font = `58px ${FONT}`; g.fillText(G.on ? 'Farther is worth more. Heads count double.' : `Best score ${G.best}`, 608, 480);
+  t.needsUpdate = true;
+  $('score').textContent = G.score; $('combo').textContent = 'x' + mult(); $('time').textContent = Math.ceil(G.time);
+}
+function drawSign() {
+  const { g, t } = sign.userData.face.userData;
+  g.fillStyle = '#ffd23f'; g.fillRect(0, 0, 750, 450); g.fillStyle = '#3b1d3a'; g.textAlign = 'center';
+  g.font = `92px ${FONT}`; g.fillText(G.played ? `You got ${G.score}` : 'Hit this sign', 375, 130);
+  g.font = `72px ${FONT}`; g.fillText(G.played ? 'Hit me to play again' : 'to start', 375, 235);
+  g.font = `44px ${FONT}`; g.fillText('In VR: squeeze to hold a rock,', 375, 335); g.fillText('swing, then let go', 375, 392);
+  t.needsUpdate = true;
+}
+const textCache = new Map();
+function textMaterial(text, bubble) {
+  const key = text + bubble;
+  if (!textCache.has(key)) {
+    const c = document.createElement('canvas'), g = c.getContext('2d'); c.width = 512; c.height = 200;
+    g.font = `92px ${FONT}`; g.textAlign = 'center'; g.lineJoin = 'round';
+    if (bubble) {
+      const w = Math.min(490, g.measureText(text).width + 70), l = 256 - w / 2;
+      g.fillStyle = '#fff'; g.beginPath(); g.roundRect(l, 10, w, 130, 50); g.fill();
+      g.beginPath(); g.moveTo(230, 135); g.lineTo(256, 190); g.lineTo(290, 135); g.fill();
+      g.fillStyle = '#3b1d3a'; g.fillText(text, 256, 108, 440);
+    } else { g.strokeStyle = '#3b1d3a'; g.lineWidth = 22; g.strokeText(text, 256, 120, 480); g.fillStyle = '#ffd23f'; g.fillText(text, 256, 120, 480); }
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+    textCache.set(key, new THREE.SpriteMaterial({ map: t, depthTest: false, fog: false }));
+  }
+  return textCache.get(key);
+}
+const floaters = [];
+function floatText(text, x, y, z, bubble = false, life = 1.2) {
+  const s = new THREE.Sprite(textMaterial(text, bubble)), k = 1.5 + Math.abs(z) * .06;
+  s.scale.set(k, k * .39, 1); s.position.set(x, y, z); s.renderOrder = 5;
+  scene.add(s); floaters.push({ s, life, rise: bubble ? .15 : 1 });
+}
+
+// ---------- Sound, all synthesised ----------
+let ac, soundOn = true;
+function audio() { try { ac ||= new (window.AudioContext || window.webkitAudioContext)(); ac.resume(); } catch { } }
+function tone(type, f0, f1, dur, vol, delay = 0) {
+  if (!ac || !soundOn) return;
+  const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, t); o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(.001, t + dur);
+  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur);
+}
+function noise(freq, dur, vol) {
+  if (!ac || !soundOn) return;
+  const n = ac.sampleRate * dur | 0, b = ac.createBuffer(1, n, ac.sampleRate), d = b.getChannelData(0);
+  for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / n);
+  const s = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+  s.buffer = b; f.type = 'bandpass'; f.frequency.value = freq; g.gain.value = vol;
+  s.connect(f).connect(g).connect(ac.destination); s.start();
+}
+const sfx = {
+  throw: () => noise(900, .18, .35), clack: () => { noise(2200, .05, .35); tone('square', 420, 200, .05, .05); },
+  bonk: head => { tone('sine', head ? 900 : 420, 130, .18, .5); const p = rand(260, 480); tone('sawtooth', p * 1.5, p * .7, .32, .09, .06); },
+  boing: () => tone('triangle', 180, 620, .25, .3), splat: () => { noise(350, .3, .9); tone('sine', 160, 50, .25, .4); },
+  start: () => [392, 523, 659].forEach((f, i) => tone('square', f, f, .14, .08, i * .1)),
+  end: () => [659, 523, 392, 523].forEach((f, i) => tone('square', f, f, .18, .08, i * .15)),
+};
+
+// ---------- Game state ----------
+const G = { on: false, played: false, score: 0, hits: 0, streak: 0, time: ROUND, best: 0, spawn: 0 };
+try { G.best = +localStorage.getItem('stones-throw-best') || 0; } catch { }
+const mult = () => Math.min(5, 1 + Math.floor(G.streak / 2));
+function start() {
+  audio(); sfx.start();
+  Object.assign(G, { on: true, played: true, score: 0, hits: 0, streak: 0, time: ROUND, spawn: 0 });
+  for (const r of rocks) r.scored = true;     // rocks already in the air don't count
+  for (const t of tomatoes.splice(0)) scene.remove(t.m);
+  sign.visible = false; $('menu').hidden = true; $('hud').hidden = false; document.body.classList.add('playing');
+  drawBoard();
+}
+function finish() {
+  G.on = false; G.time = 0; sfx.end();
+  const record = G.score > G.best;
+  if (record) { G.best = G.score; try { localStorage.setItem('stones-throw-best', G.best); } catch { } }
+  sign.visible = renderer.xr.isPresenting; drawBoard(); drawSign();
+  $('title').textContent = `You got ${G.score}`;
+  $('blurb').textContent = `${G.hits} ${G.hits === 1 ? 'hit' : 'hits'}. ${record ? 'That is your new best.' : `Your best is ${G.best}.`}`;
+  $('play').textContent = 'Play again';
+  $('menu').hidden = false; $('hud').hidden = true; document.body.classList.remove('playing');
+  cancelThrow();
+}
+
+// ---------- People ----------
+const skins = ['#f6c9a0', '#dd9f6e', '#a86b45', '#6f432c', '#ffd9bd'];
+const shirts = ['#e4472f', '#2f8fb5', '#ffd23f', '#f58fb0', '#3f9d6c', '#8457a8', '#ff8a3c', '#fff6e0'];
+const trousers = ['#34405e', '#6b4a3a', '#3d3a4c', '#a9854f', '#2c5f63'];
+const hairs = ['#2b1d1a', '#6b3a20', '#c98b2d', '#d9d4cc', '#b5401f'];
+const ouch = ['Ow!', 'Hey!', 'Oof!', 'My hat!', 'Rude!', 'Bonk!', 'Who did that?', 'Why me?'];
+const angry = ['Right, you!', 'Tomato time!', 'Catch this!', 'Oh, it is ON'];
+const starGeo = bake([[blob, '#ffd23f', [0, 0, 0], .07]]);
+const shadowGeo = new THREE.CircleGeometry(.42, 18).rotateX(-Math.PI / 2);
+const shadowMat = new THREE.MeshBasicMaterial({ color: '#2a1838', transparent: true, opacity: .35, depthWrite: false });
+const people = [];
+
+function makePerson() {
+  const late = G.on ? 1 - G.time / ROUND : 0;
+  const roll = Math.random(), kind = roll < .16 + late * .14 ? 'jogger' : roll > .86 ? 'umbrella' : 'walker';
+  const lane = pick(LANES), dir = pick([-1, 1]), size = rand(.88, 1.14), wide = rand(.9, 1.3);
+  const skin = pick(skins), shirt = pick(shirts), leg = pick(trousers), hair = pick(hairs);
+  const g = new THREE.Group(), body = new THREE.Group(); g.add(body);
+
+  const torso = [[ball, shirt, [0, 1, 0], [.27 * wide, .4, .23 * wide]], [ball, leg, [0, .74, 0], [.25 * wide, .2, .22 * wide]], [tube, skin, [0, 1.38, 0], [.09, .16, .09]]];
+  if (kind === 'walker' && Math.random() < .5) torso.push([box, '#fff6e0', [0, 1.12, .21 * wide], [.07, .34, .04]], [box, '#8c2f39', [0, 1.08, .235 * wide], [.05, .3, .04]]);
+  if (kind === 'jogger') torso.push([tube, '#fff', [0, .98, 0], [.275 * wide, .07, .235 * wide]]);
+  body.add(mesh(torso));
+
+  const head = new THREE.Group(); head.position.y = 1.66; body.add(head);
+  const hp = [[ball, skin, [0, 0, 0], [.25, .27, .24]], [ball, skin, [0, -.03, .25], .06], [ball, skin, [-.25, 0, 0], .06], [ball, skin, [.25, 0, 0], .06],
+    [ball, hair, [0, .07, -.05], [.265, .245, .235]]];
+  if (Math.random() < .3) hp.push([ball, hair, [0, -.1, .22], [.13, .035, .05]]);
+  if (Math.random() < .3) hp.push([ball, hair, [0, .2, -.22], .13]);
+  head.add(mesh(hp));
+  const eyes = new THREE.Mesh(bake([-.09, .09].flatMap(x => [[ball, '#fff', [x, .04, .205], [.065, .075, .04]], [ball, '#2a1838', [x, .035, .24], [.028, .034, .02]]])), paint);
+  const dizzy = new THREE.Mesh(bake([...[-.09, .09].flatMap(x => [-1, 1].map(r => [box, '#2a1838', [x, .04, .245], [.13, .028, .02], [0, 0, r * .8]])), [ball, '#7c2435', [0, -.13, .215], [.05, .06, .03]]]), paint);
+  dizzy.visible = false; head.add(eyes, dizzy);
+  let hat = null;
+  if (kind === 'jogger') head.add(mesh([[tube, '#e4472f', [0, .12, 0], [.268, .06, .255]]]));
+  else if (Math.random() < .75) {
+    const c = pick(shirts);
+    hat = mesh(pick([
+      [[tube, c, [0, .04, 0], [.38, .03, .38]], [tube, c, [0, .16, 0], [.22, .24, .22]], [tube, '#3b1d3a', [0, .09, 0], [.225, .06, .225]]],
+      [[ball, c, [0, .02, 0], [.27, .18, .27]], [box, c, [0, .02, .3], [.3, .03, .24]]],
+      [[tube, '#3b2a45', [0, .03, 0], [.34, .03, .34]], [tube, '#3b2a45', [0, .24, 0], [.2, .42, .2]], [tube, c, [0, .09, 0], [.205, .08, .205]]],
+      [[cone, c, [0, .2, 0], [.25, .4, .25]], [ball, '#fff', [0, .42, 0], .07]]]));
+    hat.position.y = .17; head.add(hat);
+  }
+  const limb = (x, y, parts) => { const p = new THREE.Group(); p.position.set(x, y, 0); p.add(mesh(parts)); body.add(p); return p; };
+  const short = kind === 'jogger';
+  const legs = [-.12, .12].map(x => limb(x, .72, [[tube, short ? skin : leg, [0, -.33, 0], [.075, .62, .075]], [ball, short ? '#fff' : '#3b2430', [0, -.65, .06], [.09, .07, .16]]]));
+  const arm = [[tube, shirt, [0, -.14, 0], [.07, .3, .07]], [tube, skin, [0, -.38, 0], [.055, .24, .055]], [ball, skin, [0, -.52, 0], .08]];
+  const arms = [-1, 1].map(sd => { const a = [...arm]; if (sd > 0 && kind === 'walker' && Math.random() < .35) a.push([box, '#8a5a34', [0, -.74, 0], [.1, .3, .42]]); return limb(sd * .29 * wide, 1.24, a); });
+  if (kind === 'umbrella') {
+    const c = pick(['#e4472f', '#2f8fb5', '#8457a8']);
+    arms[1].userData.fixed = -1.5;
+    const u = mesh([[tube, '#3b2430', [0, .1, 0], [.018, 1.3, .018]], [cone, c, [0, .72, 0], [.78, .36, .78]], [ball, '#fff6e0', [0, .92, 0], .05]]);
+    u.position.set(.29 * wide, 1.45, .5); body.add(u);
+  }
+  const stars = new THREE.Group(); stars.visible = false; g.add(stars);
+  for (let i = 0; i < 4; i++) { const s = new THREE.Mesh(starGeo, paint); s.position.set(Math.cos(i * 1.57) * .4, 0, Math.sin(i * 1.57) * .4); stars.add(s); }
+  const sh = new THREE.Mesh(shadowGeo, shadowMat); sh.position.y = .02; sh.visible = renderer.xr.isPresenting; g.add(sh);
+
+  g.scale.setScalar(size); g.position.set(-dir * EDGE, 0, lane.z + rand(-.5, .5)); g.rotation.y = dir * Math.PI / 2;
+  scene.add(g);
+  const p = { g, body, head, hat, eyes, dizzy, legs, arms, stars, sh, kind, lane, dir, size, state: 'walk', t: 0, phase: rand(0, 6), speed: kind === 'jogger' ? rand(3, 3.9) : rand(1, 1.7), fall: 0, side: 1 };
+  people.push(p); return p;
+}
+function removePerson(p) {
+  scene.remove(p.g); people.splice(people.indexOf(p), 1);
+  p.g.traverse(o => { if (o.geometry && o.geometry !== starGeo && o.geometry !== shadowGeo) o.geometry.dispose(); });
+}
+function knock(p, isHead, vel) {
+  p.state = 'down'; p.t = 0; p.side = vel.z < 0 ? -1 : 1;
+  // Turn to face the thrower so the fall goes backwards, away from you
+  p.g.rotation.y = 0;
+  p.eyes.visible = false; p.dizzy.visible = true; p.stars.visible = true;
+  if (p.hat && isHead) {
+    const w = p.hat.getWorldPosition(V()); scene.attach(p.hat);
+    debris.push({ m: p.hat, v: V(vel.x * .12, 5, -2), spin: rand(4, 9), life: 2.2, own: true }); p.hat.position.copy(w); p.hat = null;
+  }
+}
+function updatePerson(p, dt) {
+  p.t += dt; const g = p.g;
+  const gait = (speed, rate) => {
+    p.phase += dt * rate; const s = Math.sin(p.phase), a = speed > 2.5 ? .95 : .55;
+    p.legs[0].rotation.x = s * a; p.legs[1].rotation.x = -s * a;
+    p.arms.forEach((m, i) => m.rotation.x = m.userData.fixed ?? (i ? s : -s) * a * .9);
+    p.body.position.y = Math.abs(Math.cos(p.phase)) * .06; p.body.rotation.z = s * .05;
+    g.position.x += p.dir * speed * dt;
+  };
+  if (p.state === 'walk') gait(p.speed, 3 + p.speed * 2.6);
+  else if (p.state === 'down') {
+    const k = clamp(p.t / .4, 0, 1), up = clamp((p.t - 1.9) / .45, 0, 1);
+    p.body.rotation.x = -1.5 * k * k * (1 - up); p.body.rotation.z = 0;
+    p.body.position.y = Math.sin(Math.PI * k) * .45 + .16 * k * (1 - up) + (p.t > .4 && p.t < .6 ? Math.sin((p.t - .4) * 15.7) * .12 : 0);
+    const f = p.t < 1.9 ? Math.sin(p.t * 22) * Math.max(0, 1 - p.t) : 0;
+    p.legs.forEach((l, i) => l.rotation.x = (i ? f : -f) - .3 * k * (1 - up)); p.arms.forEach((l, i) => l.rotation.x = -2.4 * k * (1 - up) + (i ? f : -f));
+    p.stars.position.set(0, k < 1 || up ? 2.1 : .65, up ? 0 : -1.6 * k); p.stars.rotation.y += dt * 5;
+    if (p.t > 2.4) {
+      p.eyes.visible = true; p.dizzy.visible = false; p.stars.visible = false; p.body.position.y = 0; p.t = 0;
+      const late = 1 - G.time / ROUND;
+      if (G.on && tomatoes.length < 3 && Math.random() < .35 + late * .3) { p.state = 'angry'; p.thrown = false; say(p, pick(angry)); }
+      else p.state = 'flee';
+    }
+  } else if (p.state === 'angry') {
+    p.body.rotation.set(0, 0, 0); p.legs.forEach(l => l.rotation.x = 0);
+    p.arms[0].rotation.x = 0;
+    p.arms[1].rotation.x = p.t < 1.1 ? -2.6 + Math.sin(p.t * 20) * .35 : -2.6 + Math.min(1, (p.t - 1.1) * 6) * 2;
+    if (p.t > 1.15 && !p.thrown) { p.thrown = true; if (G.on) throwTomato(p); }
+    if (p.t > 1.7) { p.state = 'flee'; p.t = 0; }
+  } else if (p.state === 'flee') {
+    g.rotation.y = p.dir * Math.PI / 2; gait(4.6, 15);
+    p.arms.forEach((a, i) => a.rotation.x = -2.8 + Math.sin(p.phase * 1.3 + i * 2) * .3);
+  }
+  if (Math.abs(g.position.x) > EDGE + .5) removePerson(p);
+}
+const say = (p, text) => floatText(text, p.g.position.x, 2.45 * p.size, p.g.position.z, true, 1.3);
+
+// ---------- Rocks, tomatoes and debris ----------
+const rockGeos = [0, 1, 2].map(i => bake([[pebble, ['#8a8492', '#a19aa6', '#77707f'][i], [0, 0, 0], [.075, .06, .068]]]));
+const tomatoGeo = bake([[ball, '#e4321f', [0, 0, 0], [.13, .115, .13]], [cone, '#4f9d45', [0, .11, 0], [.07, .05, .07]]]);
+const chipGeos = { dust: bake([[blob, '#f0dcb4', [0, 0, 0], .07]]), star: starGeo, red: bake([[ball, '#e4321f', [0, 0, 0], .05]]) };
+const rocks = [], tomatoes = [], debris = [];
+const rockMesh = () => { const m = new THREE.Mesh(pick(rockGeos), paint); m.castShadow = true; return m; };
+
+function throwRock(pos, vel) {
+  const m = rockMesh(); m.position.copy(pos); scene.add(m);
+  rocks.push({ m, v: vel.clone(), life: 5, scored: false, bounced: 0 });
+  if (rocks.length > 40) scene.remove(rocks.shift().m);
+  sfx.throw();
+}
+function burst(pos, kind, n) {
+  for (let i = 0; i < n; i++) { const m = new THREE.Mesh(chipGeos[kind], paint); m.position.copy(pos); scene.add(m); debris.push({ m, v: V(rand(-2, 2), rand(1, 4), rand(-2, 2)), spin: 5, life: rand(.4, .8) }); }
+}
+function miss(r) { if (!r.scored) { r.scored = true; if (G.on && G.streak) { G.streak = 0; drawBoard(); } } }
+
+function rockHits(r) {
+  const p = r.m.position;
+  if (sign.visible && Math.abs(p.x) < .87 && p.y > .95 && p.y < 2.1 && Math.abs(p.z + 3.7) < .16) {
+    burst(p, 'star', 8); r.v.z *= -.3; r.m.position.z += .25; r.scored = true; start(); return;
+  }
+  for (const t of tomatoes) if (p.distanceTo(t.m.position) < .34) {
+    t.dead = true; burst(p, 'red', 10); sfx.splat();
+    if (G.on) { G.score += 50; floatText('+50 nice shot', p.x, p.y + .4, p.z); drawBoard(); }
+    r.scored = true; return;
+  }
+  for (const w of people) {
+    if (w.state === 'down') continue;
+    const q = w.g.position, s = w.size, dx = p.x - q.x, dz = p.z - q.z;
+    if (dx * dx + dz * dz > 2) continue;
+    if (w.kind === 'umbrella' && w.state === 'walk') {
+      const ux = q.x + w.dir * .5 * s, uy = 2.15 * s;
+      if (Math.hypot(p.x - ux, p.z - q.z) < .8 * s && Math.abs(p.y - uy) < .2 && r.v.y < 1) { r.v.y = Math.abs(r.v.y) * .6 + 2.5; r.v.z *= .4; p.y = uy + .22; sfx.boing(); floatText('Boing!', p.x, p.y + .4, p.z); miss(r); return; }
+    }
+    const isHead = Math.hypot(dx, p.y - 1.68 * s, dz) < .38 * s;
+    const by = clamp(p.y, .3 * s, 1.25 * s);
+    if (!isHead && Math.hypot(dx, p.y - by, dz) > .37 * s) continue;
+    const scored = r.scored; r.scored = true;
+    knock(w, isHead, r.v); sfx.bonk(isHead); burst(p, 'star', isHead ? 8 : 4);
+    if (G.on && !scored) {
+      G.hits++; const pts = (w.lane.pts + (w.kind === 'jogger' ? 10 : 0)) * (isHead ? 2 : 1) * mult();
+      G.score += pts; G.streak++; drawBoard();
+      floatText((isHead ? 'Head! +' : '+') + pts, q.x, 3.05 * s, q.z);
+      buzz(r.hand, .5, 60);
+    }
+    say(w, pick(ouch));
+    r.v.multiplyScalar(-.18); r.v.y = 2; return;
+  }
+}
+const STEPS = 4;
+function updateRock(r, dt) {
+  r.life -= dt; const h = dt / STEPS, p = r.m.position;
+  for (let i = 0; i < STEPS; i++) {
+    r.v.y -= GRAVITY * h; p.addScaledVector(r.v, h); rockHits(r);
+    if (p.y < .06 && r.v.y < 0) {
+      p.y = .06; if (r.bounced++ < 3 && r.v.length() > 1.5) { sfx.clack(); burst(p, 'dust', 3); }
+      r.v.y *= -.35; r.v.x *= .6; r.v.z *= .6; if (r.bounced >= 2) miss(r);
+    }
+    if (p.z < -15.5 && p.z > -17 && p.y < 5.5 && r.v.z < 0) { p.z = -15.45; r.v.z *= -.3; sfx.clack(); miss(r); }
+  }
+  r.m.rotation.x -= r.v.length() * dt * 2.5;
+  if (r.life <= 0) miss(r);
+}
+function throwTomato(p) {
+  const from = V(p.g.position.x + .3, 1.9 * p.size, p.g.position.z + .3), to = camera.getWorldPosition(V());
+  const T = 1.15 + from.distanceTo(to) * .045, v = to.clone().sub(from).divideScalar(T); v.y += GRAVITY * T / 2;
+  const m = new THREE.Mesh(tomatoGeo, paint); m.position.copy(from); m.castShadow = true; scene.add(m); tomatoes.push({ m, v, life: 4 }); sfx.throw();
+}
+const splat = new THREE.Group();
+const splatMat = new THREE.MeshBasicMaterial({ color: '#d92b1a', transparent: true, opacity: 0, depthTest: false, fog: false });
+for (const [x, y, r] of [[-.16, .1, .1], [.14, .05, .13], [-.02, -.12, .09], [.26, -.13, .05], [-.28, -.07, .06], [.03, .2, .05]]) {
+  const m = new THREE.Mesh(new THREE.CircleGeometry(r, 20), splatMat); m.position.set(x, y, -.6); m.renderOrder = 10; splat.add(m);
+}
+splat.visible = false; camera.add(splat);
+
+function updateTomato(t, dt, headPos) {
+  t.v.y -= GRAVITY * dt; t.m.position.addScaledVector(t.v, dt); t.m.rotation.x += dt * 7; t.life -= dt;
+  if (G.on && t.m.position.distanceTo(headPos) < .36) {
+    t.dead = true; splatMat.opacity = .9; splat.visible = true; sfx.splat(); hands.forEach(h => buzz(h, 1, 180));
+    G.time = Math.max(0, G.time - TOMATO_PENALTY); G.streak = 0; drawBoard();
+    const d = camera.getWorldDirection(V()).multiplyScalar(4).add(headPos); floatText(`-${TOMATO_PENALTY} seconds`, d.x, d.y, d.z);
+  }
+  if (t.m.position.y < .05 || t.life < 0) { t.dead = true; burst(t.m.position, 'red', 6); }
+}
+
+// ---------- VR hands: squeeze grip or trigger to hold a rock, let go to throw ----------
+function buzz(h, strength, ms) { try { h?.src?.gamepad?.hapticActuators?.[0]?.pulse(strength, ms); } catch { } }
+const hands = [0, 1].map(i => {
+  const grip = renderer.xr.getControllerGrip(i), ctl = renderer.xr.getController(i);
+  const glove = mesh([[ball, '#ffd23f', [0, 0, 0], [.045, .035, .055]], [ball, '#ffd23f', [i ? -.04 : .04, .015, -.015], [.016, .016, .03]], [tube, '#e4472f', [0, 0, .06], [.036, .04, .036], [1.57, 0, 0]]], false);
+  const held = rockMesh(); held.position.set(0, .01, -.055); held.visible = false;
+  const h = { grip, ctl, held, src: null, trail: [], buttons: new Set() };
+  // Attached to whichever space the device reports: grip for controllers, ray for bare hands
+  const mount = new THREE.Group(); mount.add(glove, held); grip.add(mount); h.mount = mount; mount.visible = false;
+  scene.add(grip, ctl);
+  ctl.addEventListener('connected', e => { h.src = e.data; (e.data.gripSpace ? grip : ctl).add(mount); mount.visible = true; });
+  ctl.addEventListener('disconnected', () => { h.src = null; mount.visible = held.visible = false; h.buttons.clear(); });
+  const press = b => { audio(); h.buttons.add(b); if (!held.visible) { held.visible = true; buzz(h, .3, 30); } };
+  const release = b => {
+    h.buttons.delete(b); if (h.buttons.size || !held.visible) return;
+    held.visible = false;
+    const v = handVelocity(h); throwRock(held.getWorldPosition(V()), v.multiplyScalar(VR_THROW_BOOST)); rocks.at(-1).hand = h;
+  };
+  ctl.addEventListener('selectstart', () => press('select')); ctl.addEventListener('selectend', () => release('select'));
+  ctl.addEventListener('squeezestart', () => press('squeeze')); ctl.addEventListener('squeezeend', () => release('squeeze'));
+  return h;
+});
+function trackHand(h, now) {
+  if (!h.src) return;
+  h.trail.push({ t: now, p: h.held.getWorldPosition(V()) });
+  while (h.trail.length > 2 && now - h.trail[0].t > 130) h.trail.shift();
+}
+// Fastest short stretch of the last 130 ms, so letting go slightly late still throws hard
+function handVelocity(h) {
+  const a = h.trail; let best = V();
+  for (let i = 0; i + 2 < a.length; i++) { const dt = (a[i + 2].t - a[i].t) / 1000; if (dt > 0) { const v = a[i + 2].p.clone().sub(a[i].p).divideScalar(dt); if (v.lengthSq() > best.lengthSq()) best = v; } }
+  return best;
+}
+
+// ---------- Mouse, touch and keyboard ----------
+const aim = { x: 0, y: -.05 }, keys = new Set();
+let charge = -1, lean = 0, leanBtn = 0;
+const ray = new THREE.Raycaster();
+const dots = new THREE.InstancedMesh(new THREE.SphereGeometry(.035, 8, 6), new THREE.MeshBasicMaterial({ color: '#fff6e0', fog: false }), 22);
+dots.visible = false; dots.frustumCulled = false; scene.add(dots);
+const held = rockMesh(); held.position.set(.2, -.17, -.5); held.scale.setScalar(.55); camera.add(held);
+function launch() {
+  camera.updateMatrixWorld(); ray.setFromCamera(aim, camera);
+  const k = clamp(charge / .8, 0, 1), d = ray.ray.direction.clone(); d.y += .09; d.normalize();
+  return { pos: held.getWorldPosition(V()), vel: d.multiplyScalar(8 + 17 * k), k };
+}
+function setAim(e) { aim.x = e.clientX / innerWidth * 2 - 1; aim.y = 1 - e.clientY / innerHeight * 2; $('power').style.left = e.clientX + 'px'; $('power').style.top = e.clientY + 'px'; }
+function cancelThrow() { charge = -1; dots.visible = false; $('power').hidden = true; }
+function windUp() { if (renderer.xr.isPresenting || charge >= 0) return; audio(); charge = 0; $('power').hidden = false; dots.visible = true; }
+function letGo() { if (charge < 0) return; const l = launch(); throwRock(l.pos, l.vel); cancelThrow(); }
+canvas.addEventListener('pointerdown', e => { if (e.button) return; setAim(e); try { canvas.setPointerCapture(e.pointerId); } catch { } windUp(); });
+canvas.addEventListener('pointermove', setAim);
+canvas.addEventListener('pointerup', letGo);
+canvas.addEventListener('pointercancel', cancelThrow);
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+addEventListener('keydown', e => { if (e.target.tagName === 'BUTTON' && e.code === 'Space') return; keys.add(e.code); if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) windUp(); } });
+addEventListener('keyup', e => { keys.delete(e.code); if (e.code === 'Space') letGo(); });
+addEventListener('blur', () => { keys.clear(); leanBtn = 0; cancelThrow(); });
+for (const [id, d] of [['leanL', -1], ['leanR', 1]]) {
+  $(id).addEventListener('pointerdown', () => leanBtn = d);
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) $(id).addEventListener(ev, () => leanBtn = 0);
+}
+$('play').addEventListener('click', () => { start(); $('play').blur(); });
+$('sound').addEventListener('click', () => { soundOn = !soundOn; $('sound').textContent = soundOn ? 'Sound on' : 'Sound off'; $('sound').setAttribute('aria-pressed', soundOn); $('sound').blur(); });
+
+// ---------- Entering VR ----------
+async function checkVR() {
+  let ok = false;
+  try { ok = !!navigator.xr && await navigator.xr.isSessionSupported('immersive-vr'); } catch { }
+  $('vr').hidden = !ok;
+  $('vrnote').textContent = ok ? 'In VR, squeeze the grip or trigger to hold a rock, swing your arm and let go.'
+    : !isSecureContext ? 'VR needs an https address. Mouse and touch work here.'
+    : self !== top ? 'VR is not available in this embedded view. Open the game from its own https page in your headset browser.'
+    : 'No VR headset found. Open this page in your headset browser to play in VR.';
+}
+navigator.xr?.addEventListener?.('devicechange', checkVR);
+$('vr').addEventListener('click', async () => {
+  audio();
+  try { await renderer.xr.setSession(await navigator.xr.requestSession('immersive-vr', { optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking'] })); }
+  catch (e) { $('vrnote').textContent = 'The headset did not start VR: ' + e.message; }
+});
+function setPresenting(on) {
+  cancelThrow(); held.visible = !on; sign.visible = on && !G.on;
+  sun.castShadow = !on;                       // soft blob shadows are far cheaper on a headset
+  for (const p of people) p.sh.visible = on;
+  if (!on) { camera.position.set(0, 1.65, 0); resize(); }
+}
+renderer.xr.addEventListener('sessionstart', () => setPresenting(true));
+renderer.xr.addEventListener('sessionend', () => setPresenting(false));
+
+function resize() {
+  if (renderer.xr.isPresenting) return;
+  renderer.setSize(innerWidth, innerHeight, false);
+  camera.aspect = innerWidth / innerHeight; camera.fov = camera.aspect < 1 ? 74 : 60; camera.updateProjectionMatrix();
+}
+addEventListener('resize', resize); resize();
+
+// ---------- Main loop ----------
+const M = new THREE.Matrix4(), headPos = V();
+let last = 0, shownSecond = ROUND;
+function frame(now) {
+  const dt = Math.min(.05, (now - last) / 1000 || 0); last = now;
+  const vr = renderer.xr.isPresenting;
+  if (!vr) {
+    const want = leanBtn || (keys.has('KeyD') || keys.has('ArrowRight')) - (keys.has('KeyA') || keys.has('ArrowLeft'));
+    lean += (want * .95 - lean) * Math.min(1, dt * 11);
+    camera.position.set(lean, 1.65 - Math.abs(lean) * .12, 0);
+    const ease = Math.min(1, dt * 5), look = G.on || charge >= 0 ? aim : { x: 0, y: 0 };
+    camera.rotation.order = 'YXZ';
+    camera.rotation.y += (-look.x * .32 - camera.rotation.y) * ease;
+    camera.rotation.x += (.06 + look.y * .1 - camera.rotation.x) * ease;
+    camera.rotation.z = -lean * .07;
+    held.position.z = -.5 + Math.min(.8, Math.max(0, charge)) * .2;
+    if (charge >= 0) {
+      charge += dt; const l = launch(); $('power').firstElementChild.style.transform = `scaleX(${l.k})`;
+      for (let i = 0; i < dots.count; i++) {
+        const t = (i + 1) * .07, y = l.pos.y + l.vel.y * t - GRAVITY * t * t / 2;
+        M.makeTranslation(l.pos.x + l.vel.x * t, y > 0 ? y : -50, l.pos.z + l.vel.z * t); dots.setMatrixAt(i, M);
+      }
+      dots.instanceMatrix.needsUpdate = true;
+    }
+  } else for (const h of hands) trackHand(h, now);
+  camera.getWorldPosition(headPos);
+
+  if (G.on) {
+    G.time -= dt;
+    if (G.time <= 0) finish();
+    else if (Math.ceil(G.time) !== shownSecond) { shownSecond = Math.ceil(G.time); drawBoard(); }
+  }
+  G.spawn -= dt;
+  if (G.spawn <= 0 && people.length < 14) { makePerson(); G.spawn = G.on ? .75 + .85 * G.time / ROUND : 1.8; }
+
+  for (const p of [...people]) updatePerson(p, dt);
+  for (const r of rocks) updateRock(r, dt);
+  for (let i = rocks.length; i--;) if (rocks[i].life <= 0) { scene.remove(rocks[i].m); rocks.splice(i, 1); }
+  for (const t of tomatoes) updateTomato(t, dt, headPos);
+  for (let i = tomatoes.length; i--;) if (tomatoes[i].dead) { scene.remove(tomatoes[i].m); tomatoes.splice(i, 1); }
+  for (let i = debris.length; i--;) {
+    const d = debris[i]; d.life -= dt; d.v.y -= GRAVITY * dt; d.m.position.addScaledVector(d.v, dt); d.m.rotation.x += d.spin * dt;
+    if (d.m.position.y < .05) { d.m.position.y = .05; d.v.multiplyScalar(0); d.spin = 0; }
+    if (d.life <= 0) { scene.remove(d.m); if (d.own) d.m.geometry.dispose(); debris.splice(i, 1); }
+  }
+  for (let i = floaters.length; i--;) { const f = floaters[i]; f.life -= dt; f.s.position.y += f.rise * dt; if (f.life <= 0) { scene.remove(f.s); floaters.splice(i, 1); } }
+  if (splat.visible) { splatMat.opacity -= dt * .6; if (splatMat.opacity <= 0) splat.visible = false; }
+  renderer.render(scene, camera);
+}
+
+// A few people already out for a stroll
+for (const x of [-7, -3.5, 2.5, 6.5, 10]) { const p = makePerson(); p.g.position.x = x; }
+drawBoard(); drawSign();
+document.fonts?.load?.(`40px "Lilita One"`).then(() => { drawBoard(); drawSign(); }).catch(() => { });
+$('play').disabled = false; $('play').textContent = 'Play';
+checkVR();
+renderer.setAnimationLoop(frame);
+window.stonesThrow = { G, people, rocks, tomatoes, throwRock, throwTomato, V }; // handy from the console
+</script>
+</body>
+</html>
