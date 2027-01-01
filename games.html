@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Ragdoll arcade</title>
+<meta name="claude:search" content="Ten first-person ragdoll games for VR headsets, phones and desktop: sword and spell fighting, gunfights, zombies, a game where time moves when you move, sumo, boxing, bowling with people, a human cannon, fruit slicing and a weapons sandbox. Physics ragdolls with optional blood and dismemberment. Also: VR combat arcade, sword fighting game.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link href="https://fonts.googleapis.com/css2?family=Rubik+Mono+One&family=Rubik:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#1a1113;--bone:#f6ead9;--red:#e23b2e}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--bone);font:500 16px/1.4 Rubik,system-ui,sans-serif;overflow:hidden;user-select:none;-webkit-user-select:none}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+h1{margin:0;font:400 clamp(28px,7vw,48px)/1.05 "Rubik Mono One",Impact,sans-serif}
+p{margin:8px 0 0;max-width:64ch}
+button,a.b{display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:8px 18px;border:0;border-radius:6px;font:700 16px Rubik,system-ui,sans-serif;color:#1a1113;background:var(--bone);text-decoration:none;cursor:pointer}
+button.hot{background:var(--red);color:#fff}
+button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:3px}
+#menu{position:fixed;inset:0;overflow-y:auto;padding:max(24px,4vh) max(16px,5vw) 40px;background:linear-gradient(#1a1113f2,#1a1113c4)}
+#menu>*{max-width:1180px;margin-left:auto;margin-right:auto}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+#list{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:12px;margin-top:22px}
+#list button{display:block;text-align:left;min-height:148px;padding:16px;color:#1a1113;background:var(--c);font-weight:500;font-size:15px;line-height:1.35}
+#list b{display:block;margin-bottom:8px;font:400 20px/1.1 "Rubik Mono One",Impact,sans-serif}
+#list small{display:block;margin-top:8px;font-size:14px;font-weight:700}
+#list button:hover{filter:brightness(1.1)}
+#hud{position:fixed;top:14px;left:16px;right:16px;display:flex;justify-content:space-between;gap:12px;font-weight:700;pointer-events:none;text-shadow:0 1px 3px #000}
+#stat{text-align:right}#hp{width:150px;height:12px;margin-top:5px;border-radius:3px;background:#0009;overflow:hidden}#hp i{display:block;height:100%;background:var(--red);transform-origin:left}
+#gun{position:fixed;left:16px;bottom:18px;font-weight:700;text-shadow:0 1px 3px #000;pointer-events:none}
+#dot{position:fixed;left:50%;top:50%;width:8px;height:8px;margin:-4px;border-radius:50%;background:var(--bone);box-shadow:0 0 0 2px #0008;pointer-events:none}
+#hurt{position:fixed;inset:0;pointer-events:none;box-shadow:inset 0 0 120px 30px #d01f12;opacity:0}
+#msg{position:fixed;left:16px;right:16px;top:22%;text-align:center;font:400 clamp(20px,5vw,34px)/1.1 "Rubik Mono One",Impact,sans-serif;text-shadow:0 2px 6px #000;pointer-events:none}
+#touch{position:fixed;right:14px;bottom:18px;display:none;grid-template-columns:84px 84px;gap:10px}
+#touch button{min-height:72px;padding:4px;font-size:15px;opacity:.88}
+#stick{position:fixed;width:110px;height:110px;margin:-55px;border:2px solid #f6ead988;border-radius:50%;pointer-events:none}#stick i{position:absolute;left:35px;top:35px;width:40px;height:40px;border-radius:50%;background:#f6ead9aa}
+[hidden]{display:none!important}
+@media(pointer:coarse){body.on #touch{display:grid}}
+</style>
+</head>
+<body>
+<div id="hud" hidden><div id="health">Health<div id="hp"><i></i></div></div><div id="stat"></div></div>
+<div id="gun" hidden></div><div id="dot" hidden></div><div id="hurt"></div><div id="msg"></div><div id="stick" hidden><i></i></div>
+<div id="touch"><button id="tUse" class="hot">Attack</button><button id="tGrab">Grab</button><button id="tNext">Weapon</button><button id="tSlow">Slow</button></div>
+<main id="menu">
+  <h1 id="title">Ragdoll arcade</h1>
+  <p id="blurb">Ten games, all with full physics ragdolls. Pick one.</p>
+  <div class="row"><button id="resume" class="hot" hidden>Resume</button><button id="again" class="hot" hidden>Play again</button><button id="vr" class="hot" hidden>Enter VR</button><button id="gore" aria-pressed="true">Blood: on</button><a class="b" href="index.html">Main menu</a></div>
+  <div id="list"></div>
+  <p id="note">WASD to move, mouse to look. Click to attack, E to grab and throw, 1 to 6 or the wheel to change weapon, F to throw your weapon, C to crouch, Shift for slow motion, Esc to pause.</p>
+</main>
+<script type="module" src="games.js"></script>
+</body>
+</html>
